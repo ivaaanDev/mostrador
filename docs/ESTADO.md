@@ -32,9 +32,11 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
 - **A2 · Migraciones seguras:** rama `feat/a2-migraciones`. Hecho: `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`. Falta: e2e con `xvfb-run` (no está instalado en esta PC).
 
+- **A3 · Atajos:** rama `feat/a3-atajos`. Hecho: mapa único `SHORTCUTS` en `@pos/core` (`shortcuts.ts`) por contexto (global, venta, cobro, búsqueda) con `eventToKey`, `findAction`, `keyLabel`; 9 pruebas de choques y etiquetas. Evento `shortcut` (F5, F10) en `@pos/contracts`. `window.ts` bloquea Ctrl+R, Ctrl+Shift+R y zoom; F5/F10 se reenvían solo en keyDown y sin repetición; F10 y Alt sola se bloquean también al soltar (menú de Windows). Hook `useShortcuts` (`lib/shortcuts.tsx`): no actúa con diálogo abierto ni con el escáner a media lectura (`ScanDetector.isReading`), nunca maneja Enter, Supr con texto borra texto, Ctrl+P no imprime. Shell y Venta usan el mapa; Diagnóstico pasó de F8 a Ctrl+Shift+D. Acciones sin función aún (Ins, Ctrl+P, F5–F8, Supr) muestran aviso. El cobro (F1/F2/F4/←/→) solo está en el mapa. Falta: probar a mano F10 y Alt en Windows.
+
 ## Siguiente
 
-A3 · Atajos.
+A4.
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 
@@ -59,7 +61,7 @@ A3 · Atajos.
 
 ## Problemas conocidos
 
-- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Falta confirmar con `xvfb-run -a`.
+- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló una vez y pasó al repetir. Vigilar si es inestable.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.

@@ -56,11 +56,36 @@ export function createMainWindow(hooks: WindowHooks): BrowserWindow {
   });
 
   // (2) Atajos del navegador que no tienen sentido en una caja.
+  //   - Ctrl+R, Ctrl+Shift+R y zoom: bloqueados.
+  //   - F5 y F10: nunca llegan a Chromium ni al menú de Windows; se reenvían a la ventana como evento
+  //     `shortcut`, solo en keyDown y sin repetición. F10 se bloquea también en keyUp: Windows activa su
+  //     menú al soltarla.
+  //   - Alt sola: Windows activa el menú al soltarla, así que se bloquea el keyUp. Si Alt se usó con otra
+  //     tecla (Alt+F4, Alt+Tab) no se toca.
+  let altAlone = false;
   win.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
     const key = input.key.toLowerCase();
+    const down = input.type === 'keyDown';
+
+    if (key === 'alt') {
+      if (down) altAlone = !input.isAutoRepeat || altAlone;
+      else {
+        if (altAlone) event.preventDefault();
+        altAlone = false;
+      }
+      return;
+    }
+    if (down) altAlone = false;
+
+    if (key === 'f5' || key === 'f10') {
+      event.preventDefault();
+      if (down && !input.isAutoRepeat) win.webContents.send('shortcut', { key: key === 'f5' ? 'F5' : 'F10' });
+      return;
+    }
+    if (!down) return;
+
     const ctrl = input.control || input.meta;
-    const reload = key === 'f5' || (ctrl && key === 'r');
+    const reload = ctrl && key === 'r';
     const zoom = ctrl && ['+', '-', '=', '0'].includes(key);
     const devtools = ctrl && input.shift && key === 'i';
     if (reload || zoom) {

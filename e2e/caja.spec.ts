@@ -30,6 +30,17 @@ const scan = async (code: string) => {
   await page.keyboard.press('Enter');
 };
 
+/** Pulsa una tecla como el sistema operativo: por main, pasando por before-input-event (el teclado de Playwright no). */
+const osKey = async (keyCode: string, modifiers: string[] = []) => {
+  await app.evaluate(({ BrowserWindow }, args) => {
+    const wc = BrowserWindow.getAllWindows()[0]?.webContents;
+    if (!wc) return;
+    const mods = args.modifiers as Array<'control' | 'shift'>;
+    wc.sendInputEvent({ type: 'keyDown', keyCode: args.keyCode, modifiers: mods });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: args.keyCode, modifiers: mods });
+  }, { keyCode, modifiers });
+};
+
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
@@ -95,12 +106,46 @@ test('el escáner agrega a la venta aunque el foco esté en un botón', async ()
   await expect(page.locator('.line .qty-controls > span')).toHaveText(['2']);
 });
 
-test('Ctrl+R y F5 no recargan la ventana', async () => {
+test('escanear un código que termina en Enter no dispara ningún atajo', async () => {
+  await page.getByRole('button', { name: /Menudeo/ }).focus();
+  await scan('7501055300846');
+  await expect(page.locator('.line .qty-controls > span')).toHaveText(['3']);
+  await expect(page.locator('.toast[data-visible]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Menudeo/ })).toBeVisible(); // F11 no se activó
+  await expect(page.getByRole('heading', { name: 'Cobrar' })).toHaveCount(0); // F12 no se activó
+});
+
+test('Ctrl+R no recarga, y F5 no recarga y llega como atajo', async () => {
   await page.evaluate(() => { (window as unknown as { marca: number }).marca = 42; });
-  await page.keyboard.press('Control+R');
-  await page.keyboard.press('F5');
+  await osKey('R', ['control']);
+  await osKey('R', ['control', 'shift']);
+  await osKey('F5');
+  await expect(page.locator('.toast[data-visible]')).toContainText('Cambiar de ticket');
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => (window as unknown as { marca?: number }).marca)).toBe(42);
+});
+
+test('F10 no recarga, enfoca el buscador y este sigue aceptando escritura', async () => {
+  await page.evaluate(() => { (window as unknown as { marca: number }).marca = 43; });
+  await page.getByRole('button', { name: /Menudeo/ }).focus();
+  await osKey('F10');
+  const buscador = page.getByLabel('Buscar producto o escanear código');
+  await expect(buscador).toBeFocused();
+  await page.keyboard.type('Sabritas', { delay: 90 });
+  await expect(buscador).toHaveValue('Sabritas');
+  await buscador.fill('');
+  expect(await page.evaluate(() => (window as unknown as { marca?: number }).marca)).toBe(43);
+});
+
+test('Supr con texto en el buscador borra texto, no el renglón', async () => {
+  const buscador = page.getByLabel('Buscar producto o escanear código');
+  await buscador.focus();
+  await page.keyboard.type('abc', { delay: 90 });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Delete');
+  await expect(buscador).toHaveValue('bc');
+  await expect(page.locator('.toast[data-visible]')).toHaveCount(0);
+  await buscador.fill('');
 });
 
 test('en inventario, escanear en "Nombre" no ensucia el campo', async () => {
@@ -128,7 +173,7 @@ test('una segunda instancia no abre otra ventana', async () => {
 });
 
 test('si la ventana se cae, se recupera con la sesión y la venta en curso', async () => {
-  await page.keyboard.press('F8');
+  await page.keyboard.press('Control+Shift+D');
   await page.getByRole('button', { name: 'Forzar caída de la ventana' }).click();
   // Playwright deja marcada como caída su referencia a la página, así que se revisa desde main.
   const bodyText = () => app.evaluate(async ({ BrowserWindow }) => {

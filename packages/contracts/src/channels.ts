@@ -24,7 +24,7 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'shortcut'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { can } from '@pos/core';
+import { useState } from 'react';
+import { SHORTCUTS, can, shortcutLabel } from '@pos/core';
 import type { CurrentOperator, DeviceState, UpdateState } from '@pos/contracts';
 import { Button, Kbd, StatusBar, StatusItem, StatusSpacer } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
+import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
@@ -12,32 +13,25 @@ import { Venta } from './Venta';
 
 type View = 'venta' | 'inventario' | 'caja' | 'diagnostico';
 
-const isDialogOpen = () => document.querySelector('.pos-overlay') !== null;
-
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates } = useAppState();
   const toast = useToast();
   const [view, setView] = useState<View>('venta');
 
-  const tabs: Array<{ id: View; label: string; key: string; visible: boolean }> = [
-    { id: 'venta', label: 'Venta', key: 'F1', visible: true },
-    { id: 'inventario', label: 'Inventario', key: 'F3', visible: can(operator, 'inventario.ver') },
-    { id: 'caja', label: 'Caja y corte', key: 'F4', visible: true },
-    { id: 'diagnostico', label: 'Diagnóstico', key: 'F8', visible: info.diagnostics },
+  const g = SHORTCUTS.global;
+  const tabs: Array<{ id: View; label: string; key: string | undefined; visible: boolean }> = [
+    { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
+    { id: 'inventario', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
+    { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: true },
+    { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
   // Atajos de sección, como en los POS de mostrador. No actúan con una ventana emergente abierta.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isDialogOpen()) return;
-      const tab = tabs.find((t) => t.visible && t.key === e.key);
-      if (tab) {
-        e.preventDefault();
-        setView(tab.id);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+  useShortcuts('global', {
+    ventas: () => setView('venta'),
+    productos: () => { if (can(operator, 'inventario.ver')) setView('inventario'); },
+    inventario: () => toast.show(`${g.inventario.label}: todavía no está disponible.`),
+    ...(info.diagnostics ? { diagnostico: () => setView('diagnostico') } : {}),
   });
 
   const logout = () => { call('auth.logout').catch((err: unknown) => toast.show(errorMessage(err), 'error')); };
@@ -56,7 +50,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
               aria-current={view === t.id ? 'page' : undefined}
               onClick={() => setView(t.id)}
             >
-              {t.label} <Kbd>{t.key}</Kbd>
+              {t.label} {t.key ? <Kbd>{t.key}</Kbd> : null}
             </button>
           ))}
         </nav>

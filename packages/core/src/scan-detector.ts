@@ -79,6 +79,11 @@ export class ScanDetector {
     return { type: 'char' };
   }
 
+  /** Hay una lectura a media captura: llegaron teclas hace menos de `maxGapMs`. */
+  isReading(at: number): boolean {
+    return this.#buffer.length > 0 && at - this.#lastAt <= this.maxGapMs;
+  }
+
   reset(): void {
     this.#buffer = '';
     this.#gaps = [];

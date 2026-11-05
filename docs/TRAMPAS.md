@@ -18,7 +18,9 @@
 | Dos instancias abiertas | Resuelta | Candado de instancia única (prueba e2e) |
 | Ctrl+R / F5 | Resuelta | Bloqueados; el estado vive en main (prueba e2e) |
 | La ventana se cae | Resuelta | Se recarga sola con sesión y venta (prueba e2e) |
-| Campo que no acepta escritura tras un diálogo | Mitigada | Sin menú, foco devuelto al contenido, diálogos solo por `showMessage()`, ESLint. **Falta probar a mano en Windows** (Diagnóstico, F8) |
+| Campo que no acepta escritura tras un diálogo | Mitigada | Sin menú, foco devuelto al contenido, diálogos solo por `showMessage()`, ESLint. **Falta probar a mano en Windows** (Diagnóstico, Ctrl+Shift+D) |
+| F10 y Alt activan el menú de Windows | Mitigada | Windows lo activa al **soltar** F10 o Alt sola. `window.ts` bloquea keyDown y keyUp de F10 y el keyUp de Alt sola (no toca Alt+F4); F5 y F10 llegan por el evento `shortcut`. **Falta probar a mano en Windows** |
+| Ctrl+P abre la impresión de Chromium | Resuelta | `useShortcuts` hace `preventDefault` en Ctrl+P siempre (es un diálogo que roba el foco) |
 | Escaneo con el foco en otro campo o en un botón | Resuelta | Enrutador del escáner (pruebas e2e) |
 | PIN del admin expuesto al cajero | Resuelta | Descartado del diseño (ADR-003) |
 | Llave `service_role` en una app | Resuelta | No existe en el repo; el monitor usa la publicable y RLS (probado en Postgres local) |

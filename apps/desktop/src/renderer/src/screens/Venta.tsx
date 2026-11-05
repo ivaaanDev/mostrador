@@ -6,11 +6,12 @@
 // Mientras no exista el catálogo, cada "producto" es el código leído. La venta real es el paso 4 de docs/PLAN.md.
 
 import { useEffect, useRef, useState } from 'react';
-import { can } from '@pos/core';
+import { SHORTCUTS, can, shortcutLabel } from '@pos/core';
 import type { CurrentOperator, Draft } from '@pos/contracts';
 import { AppDialog, Button, ConfirmDialog, TextField } from '@pos/ui';
 import { call, errorMessage } from '../lib/ipc';
 import { useScanHandler } from '../lib/scanner';
+import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
 
 const EMPTY: Draft = { priceList: 'menudeo', lines: [] };
@@ -53,16 +54,28 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   // Lecturas con el foco fuera del buscador (botones, nada enfocado).
   useScanHandler((code) => addCode(code));
 
-  // Atajos de la venta. Teclear con el foco en un botón regresa al buscador.
+  // Atajos de la venta (mapa de @pos/core). Enter no pasa por aquí: lo maneja el buscador o el escáner.
+  const soon = (label: string) => () => toast.show(`${label}: todavía no está disponible.`);
+  const v = SHORTCUTS.venta;
+  useShortcuts('venta', {
+    buscar: () => searchRef.current?.focus(),
+    mayoreo: () => {
+      if (draft && can(operator, 'venta.mayoreo')) update({ ...draft, priceList: draft.priceList === 'mayoreo' ? 'menudeo' : 'mayoreo' });
+    },
+    cobrar: () => { if (draft?.lines.length) setPayOpen(true); },
+    varios: soon(v.varios.label),
+    articuloComun: soon(v.articuloComun.label),
+    entradas: soon(v.entradas.label),
+    salidas: soon(v.salidas.label),
+    borrarRenglon: soon(v.borrarRenglon.label),
+    cambiarTicket: soon(v.cambiarTicket.label),
+    pendiente: soon(v.pendiente.label),
+  });
+
+  // Teclear con el foco en un botón regresa al buscador.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isDialogOpen()) return;
-      if (e.key === 'F12') { e.preventDefault(); if (draft?.lines.length) setPayOpen(true); return; }
-      if (e.key === 'F11') {
-        e.preventDefault();
-        if (draft) update({ ...draft, priceList: draft.priceList === 'mayoreo' ? 'menudeo' : 'mayoreo' });
-        return;
-      }
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !isEditable(document.activeElement)) searchRef.current?.focus();
     };
     window.addEventListener('keydown', onKey);
@@ -107,7 +120,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
           <h2>Venta actual</h2>
           <Button
             variant={mayoreo ? 'primary' : 'secondary'}
-            shortcut="F11"
+            shortcut={shortcutLabel('venta', 'mayoreo')}
             isDisabled={!can(operator, 'venta.mayoreo')}
             onPress={() => update({ ...draft, priceList: mayoreo ? 'menudeo' : 'mayoreo' })}
           >
@@ -135,7 +148,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
         </ol>
         <footer className="ticket-foot">
           <p className="pieces">{pieces} {pieces === 1 ? 'pieza' : 'piezas'}</p>
-          <Button variant="primary" size="lg" shortcut="F12" isDisabled={!draft.lines.length} onPress={() => setPayOpen(true)}>Cobrar</Button>
+          <Button variant="primary" size="lg" shortcut={shortcutLabel('venta', 'cobrar')} isDisabled={!draft.lines.length} onPress={() => setPayOpen(true)}>Cobrar</Button>
           <Button variant="ghost" isDisabled={!draft.lines.length} onPress={() => setConfirmClear(true)}>Vaciar venta</Button>
         </footer>
       </aside>

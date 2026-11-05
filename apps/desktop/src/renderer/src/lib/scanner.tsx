@@ -19,6 +19,8 @@ export type ScanHandler = (code: string, info: ScanInfo) => void;
 
 interface Registry {
   push(handler: ScanHandler): () => void;
+  /** El detector está a media lectura: los atajos deben esperar. */
+  isReading(at: number): boolean;
 }
 
 const ScannerContext = createContext<Registry | null>(null);
@@ -85,7 +87,8 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
       stack.current.push(handler);
       return () => { stack.current = stack.current.filter((h) => h !== handler); };
     },
-  }), []);
+    isReading: (at) => detector.isReading(at),
+  }), [detector]);
 
   return <ScannerContext.Provider value={registry}>{children}</ScannerContext.Provider>;
 }
@@ -98,4 +101,10 @@ export function useScanHandler(handler: ScanHandler, enabled = true): void {
     if (!registry || !enabled) return undefined;
     return registry.push((code, info) => onScan(code, info));
   }, [registry, enabled]);
+}
+
+/** Para los atajos: `true` mientras el escáner está a media lectura. Sin escáner montado, siempre `false`. */
+export function useScanBusy(): (at: number) => boolean {
+  const registry = useContext(ScannerContext);
+  return (at) => registry?.isReading(at) ?? false;
 }
