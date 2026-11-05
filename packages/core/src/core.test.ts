@@ -3,6 +3,7 @@ import {
   ScanDetector, businessDate, calibrateMaxGap, can, compareCash, defaultCashierPermissions, expectedCash,
   gramsForAmount, lineAmount, parseKilos, parsePesos, sanitizeCashierPermissions,
 } from './index';
+import type { ScanStep } from './index';
 
 describe('dinero', () => {
   it('convierte texto a centavos', () => {
@@ -114,6 +115,110 @@ describe('detector de escáner', () => {
     d.key('C', 1016);
     d.key('1', 1024);
     expect(d.key('Enter', 1030)).toMatchObject({ type: 'scan', code: 'ABC1' });
+  });
+
+  it('con el umbral calibrado y los primeros caracteres más lentos, sigue siendo una sola lectura', () => {
+    const d = new ScanDetector({ maxGapMs: 25 });
+    const steps: ScanStep[] = [];
+    let t = 1000;
+    [...'7501011123588'].forEach((ch, i) => {
+      t += i < 3 ? 24 - i : 4; // 24, 23, 22 ms al arrancar y luego 4 ms
+      steps.push(d.key(ch, t));
+    });
+    expect(steps.filter((s) => s.type === 'start')).toHaveLength(1);
+    expect(d.key('Enter', t + 4)).toMatchObject({ type: 'scan', code: '7501011123588' });
+  });
+
+  it('un tropiezo del sistema a media lectura no la parte (caso del CI)', () => {
+    const d = new ScanDetector();
+    const first = type(d, '7501', 1000, 4);
+    const second = type(d, '011123588', first.t + 60, 4); // pausa de 60 ms tras "7501"
+    expect([...first.steps, ...second.steps].filter((s) => s.type === 'start')).toHaveLength(1);
+    const step = d.key('Enter', second.t + 4);
+    expect(step).toMatchObject({ type: 'scan', code: '7501011123588' });
+    // El tropiezo no entra en el promedio de calibración.
+    expect((step as { avgGapMs: number }).avgGapMs).toBe(4);
+  });
+
+  it('un tropiezo justo antes del Enter tampoco impide reconocer la lectura', () => {
+    const d = new ScanDetector();
+    const { t } = type(d, '7501011123588', 1000, 4);
+    expect(d.key('Enter', t + 100)).toMatchObject({ type: 'scan', code: '7501011123588' });
+  });
+
+  it('una persona que escribe y luego escanea: el inicio de la lectura cae en el primer dígito', () => {
+    const d = new ScanDetector();
+    const typed = type(d, 'Sabritas', 1000, 90);
+    const scan = type(d, '7501011123588', typed.t + 90, 4);
+    expect(scan.steps[0]).toEqual({ type: 'start' });
+    expect(d.key('Enter', scan.t + 4)).toMatchObject({ type: 'scan', code: '7501011123588' });
+  });
+
+  it('tropiezo tras solo 2 caracteres: se encadena y el código sale completo', () => {
+    const d = new ScanDetector();
+    const first = type(d, '75', 1000, 4);
+    expect(first.steps[0]).toEqual({ type: 'start' }); // la foto de antes del "7" se toma aquí
+    const rest = type(d, '01011123588', first.t + 60, 4);
+    // El segundo inicio avisa que sigue a una ráfaga previa: se conserva la foto de antes del "7".
+    expect(rest.steps[0]).toEqual({ type: 'start', chained: true });
+    expect(d.key('Enter', rest.t + 4)).toMatchObject({ type: 'scan', code: '7501011123588', avgGapMs: 4 });
+  });
+
+  it('el tecleo humano lento nunca encadena', () => {
+    const d = new ScanDetector();
+    const steps = type(d, 'Sabritas', 1000, 90).steps;
+    expect(steps.every((s) => s.type === 'start' && s.chained === undefined)).toBe(true);
+  });
+
+  it('una sola tecla suelta no encadena, ni pasado maxStallMs', () => {
+    const d = new ScanDetector();
+    d.key('7', 1000);
+    expect(d.key('5', 1100)).toEqual({ type: 'start' }); // la anterior no tuvo intervalo rápido
+    const e = new ScanDetector();
+    type(e, '75', 1000, 4);
+    expect(e.key('0', 1008 + 400)).toEqual({ type: 'start' }); // pasa de 300 ms
+  });
+
+  it('encadenar no vuelve código a dos letras rápidas de una persona', () => {
+    const d = new ScanDetector();
+    const first = type(d, 'ok', 1000, 20);
+    const rest = type(d, 'xy', first.t + 150, 20); // otra pareja rápida, encadenada
+    expect(rest.steps[0]).toEqual({ type: 'start', chained: true });
+    expect(d.key('Enter', rest.t + 10)).toEqual({ type: 'enter' }); // la parte final no llega a minLength
+  });
+
+  it('dos letras rápidas de una persona no cuentan: "ok" y Enter 150 ms después es Enter humano', () => {
+    const d = new ScanDetector();
+    const { t } = type(d, 'ok', 1000, 20);
+    expect(d.key('Enter', t + 150)).toEqual({ type: 'enter' });
+  });
+
+  it('tres letras rápidas y una pausa de 200 ms cortan la ráfaga', () => {
+    const d = new ScanDetector();
+    const { t } = type(d, 'abc', 1000, 20);
+    expect(d.key('d', t + 200)).toMatchObject({ type: 'start' }); // corta (encadenado: la anterior tuvo intervalos rápidos)
+    // Con la ráfaga cortada, un Enter rápido no la completa: "d" es demasiado corto.
+    expect(d.key('Enter', t + 210)).toEqual({ type: 'enter' });
+  });
+
+  it('un tropiezo con cuatro letras rápidas ya se tolera, pero uno mayor que maxStallMs corta', () => {
+    const tolerated = new ScanDetector();
+    const a = type(tolerated, 'abcd', 1000, 20);
+    expect(tolerated.key('e', a.t + 200)).toEqual({ type: 'char' });
+
+    const cut = new ScanDetector();
+    const b = type(cut, 'abcd', 1000, 20);
+    expect(cut.key('e', b.t + 500)).toEqual({ type: 'start' });
+  });
+
+  it('isReading dura lo que dura el tropiezo tolerado, no más', () => {
+    const d = new ScanDetector();
+    const { t } = type(d, '7501', 1000, 4);
+    expect(d.isReading(t + 100)).toBe(true);
+    expect(d.isReading(t + 400)).toBe(false);
+    const person = new ScanDetector();
+    const p = type(person, 'ab', 1000, 20);
+    expect(person.isReading(p.t + 100)).toBe(false);
   });
 
   it('descarta códigos demasiado cortos y teclas sostenidas', () => {

@@ -158,6 +158,19 @@ test('en inventario, escanear en "Nombre" no ensucia el campo', async () => {
   await expect(page.getByText('Código leído: 7501011123588')).toBeVisible();
 });
 
+test('en inventario, un tropiezo a media lectura en "Nombre" tampoco ensucia el campo', async () => {
+  const nombre = page.getByLabel('Nombre');
+  await nombre.fill('');
+  await nombre.click();
+  await page.keyboard.type('Sabritas', { delay: 90 });
+  // El sistema se traba 60 ms después del segundo dígito (más que el umbral de 40 ms).
+  await page.keyboard.type('75', { delay: 4 });
+  await page.waitForTimeout(60);
+  await scan('01011123588');
+  await expect(nombre).toHaveValue('Sabritas');
+  await expect(page.getByText('Código leído: 7501011123588')).toBeVisible();
+});
+
 test('una segunda instancia no abre otra ventana', async () => {
   const electronPath = app.process().spawnfile;
   const second = spawn(electronPath, [...EXTRA_ARGS, APP_DIR], {

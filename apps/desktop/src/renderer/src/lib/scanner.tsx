@@ -63,9 +63,14 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
 
       if (step.type === 'start') {
         // Foto del campo ANTES de que la primera tecla se escriba (fase de captura).
+        // Si la ráfaga sigue a otra de cerca (tropiezo del sistema a media lectura), se conserva la foto más antigua
+        // de la cadena, porque el código leído la incluye y todo lo que entró después de esa foto es de la lectura.
+        if (step.chained && snapshot && snapshot.el === document.activeElement) return;
         snapshot = takeSnapshot(document.activeElement);
         return;
       }
+      // Enter de una persona: no hubo lectura, así que la foto ya no sirve y no debe restaurarse después.
+      if (step.type === 'enter') snapshot = null;
       if (step.type !== 'scan') return;
 
       const active = document.activeElement;
