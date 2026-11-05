@@ -13,6 +13,8 @@
 | Base junto al `.exe` (Program Files es de solo lectura) | Resuelta | `%APPDATA%\Mostrador\datos\tienda.db` |
 | Apagón a media venta | Resuelta | WAL + `synchronous=FULL` + borrador guardado en cada cambio |
 | Migración que rompe datos | Resuelta | Respaldo automático antes de migrar |
+| PRAGMA foreign_keys no cambia dentro de una transacción y drizzle migra todo en una sola | Resuelta | openDatabase apaga las llaves fuera de la transacción, compara violaciones por (tabla, padre) y restaura el respaldo si aumentan (A2) |
+| El when del journal de drizzle debe crecer, o se salta migraciones | Resuelta | Prueba en journal.test.ts |
 | Dos instancias abiertas | Resuelta | Candado de instancia única (prueba e2e) |
 | Ctrl+R / F5 | Resuelta | Bloqueados; el estado vive en main (prueba e2e) |
 | La ventana se cae | Resuelta | Se recarga sola con sesión y venta (prueba e2e) |
