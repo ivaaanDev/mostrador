@@ -17,7 +17,7 @@ Cada tarea termina cuando `npm run check` y `npm run test:e2e` pasan, el CI est�
 | A1 | Repo y CI | Núcleo | Repo privado `mostrador` en GitHub. `.gitattributes` con `* text=auto eol=lf`. `.github/workflows/windows.yml` en `windows-latest` (push a `main` y manual): `npm ci`, `check`, `test:e2e`, `dist:win` y sube el `.exe` como artefacto. `dist:win` falla con un mensaje claro si no corre en Windows |
 | A2 | Migraciones seguras | Núcleo | En `openDatabase`: `foreign_key_check` como base → `foreign_keys=OFF` fuera de la transacción → `migrate()` → `foreign_key_check`. Si hay violaciones nuevas: cerrar, restaurar el respaldo previo (borrando `-wal` y `-shm`), marcar la migración como fallida y mostrar una pantalla de soporte. Prueba de regresión con una tabla padre que se reconstruye y sus hijas. Prueba de que el journal tiene fechas crecientes |
 | A3 | Atajos | Núcleo | Mapa único en `@pos/core` con las teclas del sistema de la clienta (ver `AGENTS.md`). Prueba de choques. main reenvía F5 y F10 por IPC como evento `shortcut`; nunca recargan ni activan el menú de Windows. La e2e de F5 cambia a «no recarga y cambia de ticket» |
-| A4 | Prueba en Windows | Ivan | Instalar el `.exe` del CI en tu Windows. Probar: Diagnóstico (F8) con diálogo nativo y escribir enseguida; F10 y luego escribir; F5 no recarga |
+| A4 | Prueba en Windows | Ivan | Instalar el `.exe` del CI en tu Windows. Probar: Diagnóstico (Ctrl+Shift+D) con diálogo nativo y escribir enseguida; F10 y luego escribir; F5 no recarga |
 
 ## Semana B · 9 al 13 de noviembre: usuarios y catálogo
 
