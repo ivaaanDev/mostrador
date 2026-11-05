@@ -1,0 +1,29 @@
+# Trampas: estado
+
+| Trampa | Estado | Cómo quedó |
+|---|---|---|
+| Compilar el instalador desde Fedora | Ya no aplica | Desarrollas en Windows |
+| pnpm + electron-builder + módulos nativos | Resuelta | npm workspaces; el empaquetado encuentra las dependencias del workspace (probado) |
+| Recompilar SQLite para Electron (node-gyp, VS Build Tools) | Resuelta | better-sqlite3 13 trae binarios Node-API; corre en Electron 44 sin recompilar (probado). `npmRebuild: false` |
+| npm 10 truena con este árbol de dependencias | Resuelta | `engines` exige npm 11+ y `engine-strict` da un error claro. Instala Node 24 LTS |
+| npm 12 bloquea scripts de instalación | Resuelta | `allowScripts` en `package.json` |
+| Electron 44 ya no baja su binario al instalar y electron-vite 5 no lo encuentra (`Error: Electron uninstall`) | Resuelta | `postinstall` de la raíz y los scripts `dev` y `test:e2e` corren `install-electron` antes de arrancar. No se usa `predev`: npm omite los scripts pre y post si `ignore-scripts` está activo (probado desde cero) |
+| Paquetes del workspace sin compilar en main | Resuelta | electron-vite empaqueta todo salvo `dependencies` (solo better-sqlite3) |
+| Preload con sandbox que no puede hacer `require` | Resuelta | Se empaqueta en un archivo de 1 KB sin zod |
+| Base junto al `.exe` (Program Files es de solo lectura) | Resuelta | `%APPDATA%\Mostrador\datos\tienda.db` |
+| Apagón a media venta | Resuelta | WAL + `synchronous=FULL` + borrador guardado en cada cambio |
+| Migración que rompe datos | Resuelta | Respaldo automático antes de migrar |
+| Dos instancias abiertas | Resuelta | Candado de instancia única (prueba e2e) |
+| Ctrl+R / F5 | Resuelta | Bloqueados; el estado vive en main (prueba e2e) |
+| La ventana se cae | Resuelta | Se recarga sola con sesión y venta (prueba e2e) |
+| Campo que no acepta escritura tras un diálogo | Mitigada | Sin menú, foco devuelto al contenido, diálogos solo por `showMessage()`, ESLint. **Falta probar a mano en Windows** (Diagnóstico, F8) |
+| Escaneo con el foco en otro campo o en un botón | Resuelta | Enrutador del escáner (pruebas e2e) |
+| PIN del admin expuesto al cajero | Resuelta | Descartado del diseño (ADR-003) |
+| Llave `service_role` en una app | Resuelta | No existe en el repo; el monitor usa la publicable y RLS (probado en Postgres local) |
+| Correo de Supabase (solo equipo, 2 por hora) | Pendiente | Configurar SMTP propio antes de invitar o recuperar contraseñas |
+| Registro público abierto en Supabase | Pendiente | Desactivar en Auth |
+| Plan gratis de Supabase (pausa, sin respaldos) | Pendiente | Decidir con el cliente (ADR-006) |
+| URL de actualizaciones y firma de código | Pendiente | ADR-007; el esqueleto detecta la URL de ejemplo y no busca |
+| SheetJS del registro de npm (vulnerable) | Pendiente | Instalar desde su CDN cuando toque el paso 3 |
+| Distribución de teclado del escáner | Pendiente | Configurarlo igual que Windows; calibrar en la apertura |
+| Energía y USB en la PC de la tienda | Pendiente | No-break, suspensión desactivada, hora automática |

@@ -1,0 +1,60 @@
+# Estado del proyecto
+
+> Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
+> Lo que está entre corchetes lo confirma Ivan contra el repo.
+
+**Último commit en main:** [hash y mensaje]
+**Semana del plan:** A (4 al 6 de noviembre): base para trabajar rápido.
+**Entrega:** viernes 11 de diciembre de 2026.
+
+## Hecho
+
+- Esqueleto probado:
+  - contrato IPC;
+  - SQLite con migraciones y respaldos;
+  - venta en curso persistida;
+  - enrutador del escáner;
+  - blindaje de Electron (sin menú, foco, recarga, instancia única);
+  - monitor con inicio de sesión;
+  - esquema base de Supabase con RLS.
+- Arreglo de `Error: Electron uninstall`: `install-electron` corre dentro de los scripts `dev` y `test:e2e`.
+- Renombrado a **Mostrador** (`appId: mx.aisoftware.mostrador`).
+- Sistemas de referencia reunidos: capturas de Abarrotes PDV 2.12 (el que usa la clienta) y eleventa 5.50 en Bottles (solo como referencia).
+- Inventario de prueba (`inv.xls`): 3,317 productos. El 81 % de los códigos viene dañado en notación científica, así que sirve para desarrollar, pero no para la importación final.
+
+## Plan
+
+Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
+
+## En curso
+
+- **A1 · Repo y CI:** [rama, quién la trabaja]
+
+## Siguiente
+
+A2 · Migraciones seguras, y después A3 · Atajos.
+
+## Decisiones vigentes que reemplazan al prompt maestro
+
+| Tema | Decisión |
+|---|---|
+| Atajos | Los del sistema de la clienta: F1 Ventas, F2 Clientes, F3 Productos, F4 Inventario, INS Varios, Ctrl+P Artículo común, F10 Buscar, F11 Mayoreo, F7 Entradas, F8 Salidas, Supr Borrar, F5 Cambiar, F6 Pendiente, F12 Cobrar. Al cobrar: F1 cobra e imprime, F2 cobra sin imprimir, F4 notas, Esc cancela |
+| Inicio de sesión | Usuario y contraseña, no PIN. El celular usa los mismos usuarios y permisos |
+| Pagos | Solo efectivo. Sin crédito, sin kits, sin promociones (por ahora) |
+| Cajeros | No se migran; se crean desde cero |
+| Departamentos | Los 9 del CSV. Los «3», «0», eliminados y demás quedan como «Sin departamento» |
+| Bitácora del ticket | Todo lo escaneado o agregado, aunque se borre. La ve el admin en la PC y en el celular |
+| Supabase | Por ahora el proyecto de Ivan; después se pasa a la cuenta de la clienta |
+
+## Pendientes de la clienta
+
+- Respaldo de la base de Abarrotes PDV
+- Modelos de escáner, impresora y cajón
+- Usuarios y sus permisos
+- Reglas pendientes: mayoreo, redondeo, fondo de caja, turnos, tope de salidas, aviso de bitácora
+- Historial de ventas: migrar o no
+- Laptop: Lenovo IdeaPad Slim 3 15AMN8 (Ryzen 5 7520U, 8 GB, 512 GB), en evaluación
+
+## Problemas conocidos
+
+- La e2e «en inventario escanear en Nombre no ensucia el campo» falló una vez y pasó al repetir. Vigilar si es inestable.

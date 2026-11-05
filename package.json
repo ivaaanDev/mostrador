@@ -1,0 +1,42 @@
+{
+  "name": "mostrador",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mostrador: punto de venta para tienda de abarrotes: app de caja (Windows) + monitor en el celular.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "npm run dev -w @pos/desktop",
+    "dev:monitor": "npm run dev -w @pos/monitor",
+    "build": "npm run build -w @pos/desktop && npm run build -w @pos/monitor",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "install-electron && npm run build -w @pos/desktop && playwright test",
+    "lint": "eslint .",
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "dist:win": "npm run dist:win -w @pos/desktop"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.19.1",
+    "eslint": "10.12.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.13.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.0",
+    "vitest": "4.1.11"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "better-sqlite3": false,
+    "electron-winstaller": false
+  }
+}

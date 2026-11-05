@@ -1,0 +1,204 @@
+/*
+ * Design system — base inicial.
+ * Referencia: la claridad de un formulario de Windows (controles con borde definido, foco visible,
+ * atajos a la vista como en los POS mexicanos), con superficies cálidas y color con intención.
+ * Los valores son provisionales: el design system final los reemplaza sin tocar componentes.
+ */
+
+@font-face {
+  font-family: 'Atkinson Next';
+  src: url('./fonts/atkinson-next-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  /* Superficies */
+  --pos-paper: #edf0ec;
+  --pos-surface: #ffffff;
+  --pos-surface-2: #f6f8f5;
+  --pos-chrome: #1d2b26;          /* barras de título y estado */
+  --pos-chrome-ink: #e8efeb;
+  --pos-chrome-ink-2: #a9bab2;
+
+  /* Texto */
+  --pos-ink: #1d2b26;
+  --pos-ink-2: #51625a;
+  --pos-ink-3: #6f7f78;
+
+  /* Bordes */
+  --pos-line: #d3dad5;
+  --pos-line-strong: #a9b5ae;
+
+  /* Intención */
+  --pos-primary: #0f6b4f;         /* cobrar, confirmar */
+  --pos-primary-hover: #0b5a42;
+  --pos-primary-soft: #dcefe6;
+  --pos-danger: #b8322a;
+  --pos-danger-soft: #fbe5e2;
+  --pos-warn: #8a5a00;
+  --pos-warn-soft: #fbefd5;
+  --pos-ok: #1e7d4f;
+  --pos-price: #ffd84d;           /* etiqueta de precio de anaquel */
+  --pos-price-ink: #2a2300;
+  --pos-focus: #1f6feb;           /* anillo de foco: siempre visible, nunca el color de marca */
+
+  /* Tipografía */
+  --pos-font: 'Atkinson Next', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --pos-text-xs: 12px;
+  --pos-text-sm: 14px;
+  --pos-text-md: 16px;
+  --pos-text-lg: 20px;
+  --pos-text-xl: 26px;
+  --pos-text-2xl: 34px;
+
+  /* Espacio y forma */
+  --pos-space-1: 4px;
+  --pos-space-2: 8px;
+  --pos-space-3: 12px;
+  --pos-space-4: 16px;
+  --pos-space-5: 24px;
+  --pos-space-6: 32px;
+  --pos-radius-s: 4px;
+  --pos-radius-m: 8px;
+  --pos-control-h: 40px;          /* mouse */
+  --pos-control-h-touch: 48px;    /* pantalla táctil */
+  --pos-shadow-pop: 0 18px 50px rgba(20, 35, 29, 0.28);
+
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  background: var(--pos-paper);
+  color: var(--pos-ink);
+  font-family: var(--pos-font);
+  font-size: var(--pos-text-md);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { margin: 0; line-height: 1.2; font-weight: 750; }
+
+:where(button, input, select, textarea) { font: inherit; color: inherit; }
+
+[hidden] { display: none !important; }
+
+.pos-sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ atajo de teclado */
+
+.pos-kbd {
+  display: inline-block; min-width: 1.9em; padding: 1px 6px;
+  border: 1px solid currentColor; border-radius: var(--pos-radius-s);
+  font: 650 var(--pos-text-xs)/1.4 var(--pos-font); text-align: center; opacity: 0.75;
+}
+
+/* ------------------------------------------------------------ botón */
+
+.pos-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--pos-space-2);
+  min-height: var(--pos-control-h); padding: 0 var(--pos-space-4);
+  border: 1px solid var(--pos-line-strong); border-radius: var(--pos-radius-s);
+  background: var(--pos-surface); color: var(--pos-ink);
+  font-weight: 650; cursor: default; user-select: none;
+  outline: none;
+}
+.pos-button[data-hovered] { background: var(--pos-surface-2); border-color: var(--pos-ink-3); }
+.pos-button[data-pressed] { transform: translateY(1px); }
+.pos-button[data-focus-visible] { box-shadow: 0 0 0 2px var(--pos-surface), 0 0 0 4px var(--pos-focus); }
+.pos-button[data-disabled] { opacity: 0.45; }
+
+.pos-button[data-variant='primary'] { background: var(--pos-primary); border-color: var(--pos-primary); color: #fff; }
+.pos-button[data-variant='primary'][data-hovered] { background: var(--pos-primary-hover); }
+.pos-button[data-variant='danger'] { color: var(--pos-danger); border-color: #e3b5af; }
+.pos-button[data-variant='danger'][data-hovered] { background: var(--pos-danger-soft); border-color: var(--pos-danger); }
+.pos-button[data-variant='ghost'] { border-color: transparent; background: transparent; color: var(--pos-ink-2); }
+.pos-button[data-variant='ghost'][data-hovered] { background: rgba(29, 43, 38, 0.06); }
+
+.pos-button[data-size='lg'] { min-height: 56px; padding: 0 var(--pos-space-5); font-size: var(--pos-text-lg); border-radius: var(--pos-radius-m); }
+
+/* ------------------------------------------------------------ campo de texto */
+
+.pos-field { display: grid; gap: var(--pos-space-1); }
+.pos-field > .pos-label { font-size: var(--pos-text-sm); font-weight: 650; color: var(--pos-ink-2); }
+.pos-field .pos-description { font-size: var(--pos-text-xs); color: var(--pos-ink-3); }
+.pos-field .pos-error { font-size: var(--pos-text-sm); font-weight: 650; color: var(--pos-danger); }
+
+.pos-input {
+  width: 100%; min-height: var(--pos-control-h); padding: 0 var(--pos-space-3);
+  border: 1px solid var(--pos-line-strong); border-radius: var(--pos-radius-s);
+  background: var(--pos-surface); font-size: var(--pos-text-md);
+  outline: none;
+}
+.pos-input[data-hovered] { border-color: var(--pos-ink-3); }
+.pos-input[data-focused] { border-color: var(--pos-focus); box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.22); }
+.pos-input[data-invalid] { border-color: var(--pos-danger); }
+.pos-input::placeholder { color: var(--pos-ink-3); }
+/* La selección de un campo se ve con el color de foco, no gris: si se ve gris, la ventana perdió el foco. */
+.pos-input::selection { background: rgba(31, 111, 235, 0.3); }
+
+/* ------------------------------------------------------------ diálogo */
+
+.pos-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center; padding: var(--pos-space-4);
+  background: rgba(18, 30, 25, 0.48);
+}
+.pos-overlay[data-entering] { animation: pos-fade 140ms ease-out; }
+.pos-modal {
+  width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto;
+  border-radius: var(--pos-radius-m); background: var(--pos-surface);
+  box-shadow: var(--pos-shadow-pop);
+}
+.pos-modal[data-entering] { animation: pos-rise 160ms ease-out; }
+.pos-dialog { outline: none; }
+.pos-dialog-body { display: grid; gap: var(--pos-space-4); padding: var(--pos-space-5); }
+.pos-dialog-title { font-size: var(--pos-text-xl); }
+.pos-dialog-body p { margin: 0; }
+.pos-dialog-actions {
+  display: flex; justify-content: flex-end; gap: var(--pos-space-2);
+  padding: var(--pos-space-4) var(--pos-space-5);
+  border-top: 1px solid var(--pos-line); background: var(--pos-surface-2);
+}
+@keyframes pos-fade { from { opacity: 0; } }
+@keyframes pos-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* ------------------------------------------------------------ teclado de PIN */
+
+.pos-pin { display: grid; gap: var(--pos-space-4); justify-items: center; }
+.pos-pin-dots { display: flex; gap: var(--pos-space-3); min-height: 20px; }
+.pos-pin-dots span {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--pos-ink-2);
+}
+.pos-pin-dots span[data-filled] { background: var(--pos-ink); border-color: var(--pos-ink); }
+.pos-pin-grid { display: grid; grid-template-columns: repeat(3, 80px); gap: var(--pos-space-2); }
+.pos-pin-grid .pos-button { min-height: 64px; padding: 0; font-size: var(--pos-text-xl); }
+.pos-pin-grid .pos-button[data-variant='primary'] { font-size: var(--pos-text-md); }
+
+/* ------------------------------------------------------------ barra de estado */
+
+.pos-statusbar {
+  display: flex; align-items: center; gap: var(--pos-space-5);
+  min-height: 30px; padding: 0 var(--pos-space-4);
+  background: var(--pos-chrome); color: var(--pos-chrome-ink-2);
+  font-size: var(--pos-text-sm);
+}
+.pos-status { display: inline-flex; align-items: center; gap: var(--pos-space-2); white-space: nowrap; }
+.pos-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--pos-ink-3); }
+.pos-status[data-tone='ok']::before { background: #4ade9a; }
+.pos-status[data-tone='warn']::before { background: #f2b53c; }
+.pos-status[data-tone='error']::before { background: #ff6b5b; }
+.pos-status strong { color: var(--pos-chrome-ink); font-weight: 650; }
+.pos-statusbar-spacer { flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

@@ -1,0 +1,74 @@
+// Composición de servicios. Un solo lugar donde se arma todo lo que main necesita.
+
+import type Database from 'better-sqlite3';
+import { can as canDo, type Permission } from '@pos/core';
+import type { EventName, EventPayload, SetupStatus } from '@pos/contracts';
+import type { Db } from '../db';
+import { DeviceManager } from '../devices/manager';
+import { PosError } from '../errors';
+import type { Logger } from '../log';
+import { Updater } from '../updater';
+import { createAudit, type Audit } from './audit';
+import { AuthService } from './auth';
+import { BackupService } from './backup';
+import { DraftService } from './draft';
+import { createSettings, type Settings } from './settings';
+import { createLocalStore, setupStatus } from './setup';
+
+export type Emit = <E extends EventName>(event: E, payload: EventPayload<E>) => void;
+
+export interface AppServices {
+  readonly db: Db;
+  readonly settings: Settings;
+  readonly audit: Audit;
+  readonly auth: AuthService;
+  readonly draft: DraftService;
+  readonly devices: DeviceManager;
+  readonly updater: Updater;
+  readonly backup: BackupService;
+  readonly flags: { recoveredFromCrash: boolean };
+  setupStatus(): SetupStatus;
+  createLocalStore(input: { storeName: string; adminName: string; adminPin: string }): Promise<SetupStatus>;
+  /** ¿El usuario con sesión puede hacer esto? */
+  can(permission: Permission): boolean;
+  /** Registra el intento en la bitácora y devuelve el error para lanzarlo. */
+  denied(permission: Permission): PosError;
+}
+
+export function createServices(deps: {
+  db: Db;
+  sqlite: Database.Database;
+  backupsDir: string;
+  log: Logger;
+  emit: Emit;
+}): AppServices {
+  const settings = createSettings(deps.db);
+  const audit = createAudit(deps.db);
+  const auth = new AuthService(deps.db, audit, (op) => deps.emit('session.changed', op));
+  const draft = new DraftService(deps.db);
+  const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
+  const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !draft.hasItems());
+  const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
+
+  return {
+    db: deps.db,
+    settings,
+    audit,
+    auth,
+    draft,
+    devices,
+    updater,
+    backup,
+    flags: { recoveredFromCrash: false },
+    setupStatus: () => setupStatus(settings),
+    createLocalStore: (input) => createLocalStore({ db: deps.db, settings, audit }, input),
+    can: (permission) => {
+      const op = auth.current();
+      return op !== null && canDo(op, permission);
+    },
+    denied: (permission) => {
+      audit({ action: 'permiso.denegado', operatorId: auth.current()?.id ?? null, data: { permiso: permission } });
+      return new PosError('SIN_PERMISO', 'Tu usuario no tiene permiso para hacer esto.');
+    },
+  };
+}

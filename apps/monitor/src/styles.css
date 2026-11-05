@@ -1,0 +1,32 @@
+/* Monitor: primero celular. Tokens y componentes de @pos/ui. */
+
+html, body, #root { min-height: 100%; }
+body { font-variant-numeric: tabular-nums; }
+
+.m-center { display: grid; place-items: center; min-height: 100vh; padding: var(--pos-space-4); }
+.m-muted { margin: 0; color: var(--pos-ink-2); }
+.m-error { margin: 0; color: var(--pos-danger); font-weight: 650; }
+
+.m-card {
+  display: grid; gap: var(--pos-space-3); width: min(440px, 100%);
+  padding: var(--pos-space-5); border: 1px solid var(--pos-line); border-radius: 14px; background: var(--pos-surface);
+}
+.m-card h1 { font-size: var(--pos-text-xl); }
+.m-card h2 { font-size: var(--pos-text-lg); }
+.m-card header { display: grid; gap: var(--pos-space-1); }
+.m-card .pos-input { min-height: var(--pos-control-h-touch); }
+.m-card code { font-size: var(--pos-text-sm); }
+
+.m-shell { min-height: 100vh; }
+.m-head {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--pos-space-3);
+  padding: calc(var(--pos-space-3) + env(safe-area-inset-top)) var(--pos-space-4) var(--pos-space-3);
+  background: var(--pos-chrome); color: var(--pos-chrome-ink);
+}
+.m-head h1 { font-size: var(--pos-text-lg); }
+.m-sub { margin: 2px 0 0; color: var(--pos-chrome-ink-2); font-size: var(--pos-text-sm); }
+.m-head .pos-button[data-variant='ghost'] { color: var(--pos-chrome-ink-2); }
+
+.m-main { display: grid; gap: var(--pos-space-3); justify-items: center; padding: var(--pos-space-3) var(--pos-space-3) var(--pos-space-6); }
+.m-main .m-card { width: min(720px, 100%); }

@@ -1,0 +1,14 @@
+{
+  "name": "@pos/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reglas del negocio puras (sin Electron, sin base de datos): dinero, cantidades, permisos, caja, escáner.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}
