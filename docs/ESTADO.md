@@ -28,7 +28,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
 ## En curso
 
-- **A1 · Repo y CI:** [rama, quién la trabaja]
+- **A1 · Repo y CI:** rama `feat/a1-repo-ci`. Hecho: workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía. Falta: primera corrida verde en GitHub tras el push.
 
 ## Siguiente
 
@@ -57,4 +57,5 @@ A2 · Migraciones seguras, y después A3 · Atajos.
 
 ## Problemas conocidos
 
+- `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló una vez y pasó al repetir. Vigilar si es inestable.

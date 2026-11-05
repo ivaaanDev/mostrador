@@ -12,7 +12,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "db:generate": "drizzle-kit generate",
-    "dist:win": "electron-vite build && electron-builder --win --x64",
+    "dist:win": "node ../../scripts/require-windows.mjs && electron-vite build && electron-builder --win --x64 --publish never",
     "dist:dir": "electron-vite build && electron-builder --dir"
   },
   "dependencies": {
