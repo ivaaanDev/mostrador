@@ -77,8 +77,10 @@ export function openDatabase(file: string, migrationsFolder: string, backupsDir:
   const mark = join(dirname(file), FAILURE_MARK);
   const previous = readFailure(mark);
   if (previous) {
-    if (previous.tag === lastTag) throw new MigrationFailedError(previous);
-    rmSync(mark, { force: true }); // llegó una versión nueva con otra migración: se puede intentar
+    // Si la restauración falló había un respaldo sin poner: solo soporte lo resuelve, aunque cambie el journal.
+    const needsSupport = !previous.restored && previous.backup !== null;
+    if (previous.tag === lastTag || needsSupport) throw new MigrationFailedError(previous);
+    rmSync(mark, { force: true }); // falla segura y llegó una versión con otra migración: se puede intentar
   }
 
   const isNew = !existsSync(file);
@@ -122,8 +124,12 @@ export function openDatabase(file: string, migrationsFolder: string, backupsDir:
     }
 
     sqlite.close();
-    const failure = rollback(file, preMigrationBackup, lastTag, reason, violations);
-    writeFileSync(mark, JSON.stringify(failure, null, 2));
+    let failure = rollback(file, preMigrationBackup, lastTag, reason, violations);
+    try {
+      writeFileSync(mark, JSON.stringify(failure, null, 2));
+    } catch (err) {
+      failure = { ...failure, reason: `${failure.reason}; no se pudo escribir la marca: ${String(err)}` };
+    }
     throw new MigrationFailedError(failure);
   }
 

@@ -216,6 +216,34 @@ describe('migraciones seguras', () => {
     expect(expectFailure(bad).restored).toBe(false);
     expect(existsSync(dbFile())).toBe(false);
   });
+
+  it('si la restauración falló, un journal distinto no borra la marca ni crea una base vacía', () => {
+    seed(makeMigrations([{ tag: '0000_inicial', sql: V0 }]));
+    const bad = makeMigrations([{ tag: '0000_inicial', sql: V0 }, { tag: '0001_padre', sql: REBUILD_PARENT_LOSSY }]);
+    mkdirSync(join(root, 'datos', 'tienda.db.tmp'));
+    expect(expectFailure(bad).restored).toBe(false);
+
+    const newer = makeMigrations([
+      { tag: '0000_inicial', sql: V0 },
+      { tag: '0001_padre', sql: REBUILD_PARENT_OK },
+      { tag: '0002_nota', sql: 'ALTER TABLE parent ADD COLUMN extra TEXT;' },
+    ]);
+    const err = expectFailure(newer);
+    expect(err.restored).toBe(false);
+    expect(err.tag).toBe('0001_padre');
+    expect(existsSync(join(root, 'datos', FAILURE_MARK))).toBe(true);
+    expect(existsSync(dbFile())).toBe(false);
+  });
+
+  it('si no se puede escribir la marca, igual lanza MigrationFailedError y lo anota', () => {
+    seed(makeMigrations([{ tag: '0000_inicial', sql: V0 }]));
+    // Un directorio con el nombre de la marca hace fallar la escritura.
+    mkdirSync(join(root, 'datos', FAILURE_MARK));
+    const err = expectFailure(
+      makeMigrations([{ tag: '0000_inicial', sql: V0 }, { tag: '0001_padre', sql: REBUILD_PARENT_LOSSY }]),
+    );
+    expect(err.reason).toMatch(/no se pudo escribir la marca/);
+  });
 });
 
 describe('retryBusy', () => {

@@ -62,3 +62,4 @@ A3 · Atajos.
 - La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Falta confirmar con `xvfb-run -a`.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló una vez y pasó al repetir. Vigilar si es inestable.
+- Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.
