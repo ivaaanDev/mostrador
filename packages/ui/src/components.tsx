@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import {
   Button as RacButton, Dialog, FieldError, Heading, Input, Label, Modal, ModalOverlay, Text,
   TextField as RacTextField, type ButtonProps as RacButtonProps, type TextFieldProps as RacTextFieldProps,
@@ -53,7 +53,7 @@ export function TextField({
         className="pos-input"
         placeholder={placeholder}
         inputMode={inputMode}
-        data-scan={scanTarget ? 'field' : undefined}
+        data-scan={scanTarget ? 'field' : rest.type === 'password' ? 'off' : undefined}
         autoComplete="off"
         spellCheck={false}
       />
@@ -148,30 +148,38 @@ export interface PinPadProps {
 }
 
 export function PinPad({ value, onChange, onSubmit, maxLength = 6, label, isDisabled = false }: PinPadProps) {
+  // Valor al instante: si llegan varias teclas antes de que React vuelva a renderizar (PC lenta, ráfaga),
+  // `value` sigue viejo y se perderían dígitos. La referencia se adelanta en cada tecla y se alinea al renderizar.
+  const current = useRef(value);
+  useEffect(() => { current.current = value; }, [value]);
+  const change = (next: string) => { current.current = next; onChange(next); };
+
   // Teclado físico: dígitos, Retroceso y Enter mientras el teclado de PIN esté en pantalla.
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (isDisabled || e.ctrlKey || e.altKey || e.metaKey) return;
     if (/^\d$/.test(e.key)) {
       e.preventDefault();
-      if (value.length < maxLength) onChange(value + e.key);
+      if (current.current.length < maxLength) change(current.current + e.key);
     } else if (e.key === 'Backspace') {
       e.preventDefault();
-      onChange(value.slice(0, -1));
-    } else if (e.key === 'Enter' && value.length >= 4) {
+      change(current.current.slice(0, -1));
+    } else if (e.key === 'Enter' && current.current.length >= 4) {
       e.preventDefault();
-      onSubmit(value);
+      onSubmit(current.current);
     }
   });
-  useEffect(() => {
+  // useLayoutEffect: el listener ya existe cuando el teclado se ve en pantalla. Con useEffect corre después de pintar
+  // y, en una PC lenta, las primeras teclas de una ráfaga se perdían.
+  useLayoutEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e);
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const press = (digit: string) => { if (value.length < maxLength) onChange(value + digit); };
+  const press = (digit: string) => { if (current.current.length < maxLength) change(current.current + digit); };
 
   return (
-    <div className="pos-pin" role="group" aria-label={label}>
+    <div className="pos-pin" role="group" aria-label={label} data-scan="off">
       <div className="pos-pin-dots" aria-label={`${value.length} dígitos escritos`}>
         {Array.from({ length: Math.max(4, value.length) }, (_, i) => (
           <span key={i} data-filled={i < value.length ? '' : undefined} />
@@ -181,7 +189,7 @@ export function PinPad({ value, onChange, onSubmit, maxLength = 6, label, isDisa
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
           <Button key={d} onPress={() => press(d)} isDisabled={isDisabled} excludeFromTabOrder>{d}</Button>
         ))}
-        <Button onPress={() => onChange(value.slice(0, -1))} isDisabled={isDisabled} aria-label="Borrar" excludeFromTabOrder>←</Button>
+        <Button onPress={() => change(current.current.slice(0, -1))} isDisabled={isDisabled} aria-label="Borrar" excludeFromTabOrder>←</Button>
         <Button onPress={() => press('0')} isDisabled={isDisabled} excludeFromTabOrder>0</Button>
         <Button variant="primary" onPress={() => onSubmit(value)} isDisabled={isDisabled || value.length < 4}>Entrar</Button>
       </div>

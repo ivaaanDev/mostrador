@@ -127,6 +127,8 @@ export interface EventPayloads {
   'devices.changed': DevicesStatus;
   'updates.changed': UpdateState;
   'session.changed': CurrentOperator | null;
+  /** Teclas que main no deja pasar a Chromium ni al menú de Windows y reenvía a la ventana. */
+  'shortcut': { key: 'F5' | 'F10' };
 }
 
 export type EventPayload<E extends EventName> = EventPayloads[E];
