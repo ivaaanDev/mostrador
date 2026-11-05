@@ -11,7 +11,12 @@ export function restoreFocus(win: BrowserWindow): void {
   win.webContents.focus();
 }
 
-export async function showMessage(win: BrowserWindow, options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+/** Sin ventana (arranque fallido) el aviso sale suelto y no hay foco que devolver. */
+export async function showMessage(win: BrowserWindow | null, options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+  if (!win) {
+    // eslint-disable-next-line no-restricted-properties -- este es el envoltorio permitido
+    return dialog.showMessageBox(options);
+  }
   try {
     // eslint-disable-next-line no-restricted-properties -- este es el envoltorio permitido
     return await dialog.showMessageBox(win, options);
