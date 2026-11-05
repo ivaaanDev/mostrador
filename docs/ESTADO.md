@@ -30,9 +30,11 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
 - **A1 · Repo y CI:** rama `feat/a1-repo-ci`. Hecho: workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía. Falta: primera corrida verde en GitHub tras el push.
 
+- **A2 · Migraciones seguras:** rama `feat/a2-migraciones`. Hecho: `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`. Falta: e2e con `xvfb-run` (no está instalado en esta PC).
+
 ## Siguiente
 
-A2 · Migraciones seguras, y después A3 · Atajos.
+A3 · Atajos.
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 
@@ -57,5 +59,7 @@ A2 · Migraciones seguras, y después A3 · Atajos.
 
 ## Problemas conocidos
 
+- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Falta confirmar con `xvfb-run -a`.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló una vez y pasó al repetir. Vigilar si es inestable.
+- Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.

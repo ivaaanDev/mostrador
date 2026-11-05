@@ -1,12 +1,33 @@
-import { app, dialog, session, type BrowserWindow } from 'electron';
+import { app, dialog, session, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import { buildHandlers } from './handlers';
-import { openDatabase } from './db';
+import { MigrationFailedError, openDatabase, type OpenedDatabase } from './db';
 import { registerIpc } from './ipc';
 import { initLog, log } from './log';
 import { applyDataDirOverride, resolvePaths } from './paths';
 import { createServices, type AppServices, type Emit } from './services';
 import { createMainWindow } from './window';
 import { showMessage } from './dialogs';
+
+function migrationFailedBox(err: MigrationFailedError, logPath: string): MessageBoxOptions {
+  const rutas = [
+    err.backup ? `Respaldo: ${err.backup}` : null,
+    err.failedCopy ? `Base que falló: ${err.failedCopy}` : null,
+    `Registro: ${logPath}`,
+  ].filter((x): x is string => x !== null);
+  let message: string;
+  let advice: string;
+  if (err.restored) {
+    message = 'No se pudo actualizar la base de datos. Tus datos están a salvo: se restauró el respaldo.';
+    advice = 'Reinstala la versión anterior y llama a soporte.';
+  } else if (err.backup === null) {
+    message = 'No se pudo preparar la base de datos. No se perdió ningún dato porque estaba vacía.';
+    advice = 'Reinstala la versión anterior y llama a soporte.';
+  } else {
+    message = 'No se pudo actualizar la base de datos ni restaurar el respaldo automáticamente.';
+    advice = 'No borres nada; llama a soporte.';
+  }
+  return { type: 'error', title: 'Mostrador', message, detail: [advice, ...rutas].join('\n\n'), buttons: ['Cerrar la app'] };
+}
 
 applyDataDirOverride();
 app.setAppUserModelId('mx.aisoftware.mostrador');
@@ -33,7 +54,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('child-process-gone', (_event, details) => log.warn('[app] proceso auxiliar caído', details));
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const paths = resolvePaths();
     log.info(`[app] v${app.getVersion()} datos en ${paths.data}`);
 
@@ -43,7 +64,16 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler(() => false);
     session.defaultSession.setDevicePermissionHandler(() => false);
 
-    const opened = openDatabase(paths.database, paths.migrations, paths.backups);
+    let opened: OpenedDatabase;
+    try {
+      opened = openDatabase(paths.database, paths.migrations, paths.backups);
+    } catch (err) {
+      if (!(err instanceof MigrationFailedError)) throw err;
+      log.error('[base] falló la migración', err);
+      await showMessage(null, migrationFailedBox(err, log.transports.file.getFile().path));
+      app.exit(1);
+      return;
+    }
     if (opened.integrity !== 'ok') log.error('[base] revisión de integridad falló', opened.integrity);
     if (opened.preMigrationBackup) log.info(`[base] respaldo antes de migrar: ${opened.preMigrationBackup}`);
 
