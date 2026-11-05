@@ -3,7 +3,6 @@ import type { OperatorSummary } from '@pos/contracts';
 import { Button, PinPad } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
-import { useScanHandler } from '../lib/scanner';
 
 export function Login() {
   const { setup } = useAppState();
@@ -21,12 +20,6 @@ export function Login() {
       })
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
-
-  // Si alguien escanea en esta pantalla, los dígitos del código no deben quedar como PIN.
-  useScanHandler(() => {
-    setPin('');
-    setError('Se leyó un código de barras. Primero inicia sesión con tu PIN.');
-  });
 
   const submit = async (value: string) => {
     if (!selected || busy) return;

@@ -71,6 +71,15 @@ test('configura la tienda e inicia sesión con PIN', async () => {
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });
 
+test('PIN en ráfaga: cuatro dígitos a 4 ms y Enter inician sesión normalmente', async () => {
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await expect(page.getByText('Hola, Doña Mary. Escribe tu PIN.')).toBeVisible();
+  await page.keyboard.type('2580', { delay: 4 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('la ventana no tiene Node y solo habla por canales permitidos', async () => {
   const result = await page.evaluate(async () => {
     const w = window as unknown as {

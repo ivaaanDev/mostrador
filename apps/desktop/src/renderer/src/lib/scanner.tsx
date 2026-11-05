@@ -2,6 +2,8 @@
 //
 //   - Si el foco está en un campo marcado como destino del escáner (data-scan="field": búsqueda en caja,
 //     "código de barras" en inventario), la lectura entra a ese campo y él maneja su Enter.
+//   - Donde se escribe un secreto el enrutador no interviene: campos de contraseña, lo marcado data-scan="off"
+//     y el teclado de PIN (PinPad). No toma foto, no detecta lectura, no bloquea Enter y no revierte nada.
 //   - Si el foco está en cualquier otro lado (un botón, el campo "nombre", nada), la lectura NO se queda ahí:
 //     se deshace lo que alcanzó a escribirse, se bloquea su Enter (para que no "presione" un botón)
 //     y se entrega a la pantalla activa (la última que llamó a useScanHandler).
@@ -32,6 +34,15 @@ interface Snapshot {
   readonly end: number | null;
 }
 
+/** ¿El enrutador debe dejar pasar las teclas sin tocarlas? Contraseñas, data-scan="off" y el teclado de PIN. */
+function isScanOff(active: Element | null): boolean {
+  if (active instanceof HTMLInputElement && active.type === 'password') return true;
+  if (active?.closest('[data-scan="off"]')) return true;
+  // El PinPad escucha el teclado de toda la ventana: con el foco en el body o en un botón, sigue mandando él.
+  const typingInField = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+  return !typingInField && document.querySelector('[data-scan="off"]') !== null;
+}
+
 function takeSnapshot(el: Element | null): Snapshot | null {
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return null;
   return { el, value: el.value, start: el.selectionStart, end: el.selectionEnd };
@@ -59,6 +70,11 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      if (isScanOff(document.activeElement)) {
+        detector.reset();
+        snapshot = null;
+        return;
+      }
       const step = detector.key(e.key, e.timeStamp, e.repeat);
 
       if (step.type === 'start') {
