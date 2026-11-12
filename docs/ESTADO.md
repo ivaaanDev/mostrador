@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** [hash y mensaje]
-**Semana del plan:** A (4 al 6 de noviembre): base para trabajar rápido.
+**Último commit en main:** `308074d feat/a3 atajos (#3)`
+**Semana del plan:** B (9 al 13 de noviembre): usuarios y catálogo. La semana A está terminada.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -26,17 +26,36 @@
 
 Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
+## Semana A · terminada
+
+- **A1 · Repo y CI:** mezclada (#1). Workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía.
+
+- **A2 · Migraciones seguras:** mezclada (#2). `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`.
+
+- **A3 · Atajos:** mezclada a `main` (#3), con las 13 e2e en verde en Windows. Mapa único `SHORTCUTS` en `@pos/core` (`shortcuts.ts`) por contexto (global, venta, cobro, búsqueda) con `eventToKey`, `findAction`, `keyLabel`; 9 pruebas de choques y etiquetas. Evento `shortcut` (F5, F10) en `@pos/contracts`. `window.ts` bloquea Ctrl+R, Ctrl+Shift+R y zoom; F5/F10 se reenvían solo en keyDown y sin repetición; F10 y Alt sola se bloquean también al soltar (menú de Windows). Hook `useShortcuts` (`lib/shortcuts.tsx`): no actúa con diálogo abierto ni con el escáner a media lectura (`ScanDetector.isReading`), nunca maneja Enter, Supr con texto borra texto, Ctrl+P no imprime. Shell y Venta usan el mapa; Diagnóstico pasó de F8 a Ctrl+Shift+D. Acciones sin función aún (Ins, Ctrl+P, F5–F8, Supr) muestran aviso. El cobro (F1/F2/F4/←/→) solo está en el mapa. Escáner: una pausa del sistema a media lectura ya no la parte (`ScanDetector`, `maxStallMs`; fotos encadenadas en `scanner.tsx`).
+
+- **A4 · Prueba en Windows:** aprobada el 7 de noviembre. Probados: F10, Alt sola, F5 sin recarga, Ctrl+R, Ctrl+Shift+R, Ctrl+P, zoom, F1/F3, Supr con texto, instancia única y Alt+F4.
+  - **Pendiente de verificar en C1:** F5 cambia de ticket, Ctrl+P abre artículo común, Supr con el buscador vacío borra el renglón.
+
 ## En curso
 
-- **A1 · Repo y CI:** rama `feat/a1-repo-ci`. Hecho: workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía. Falta: primera corrida verde en GitHub tras el push.
-
-- **A2 · Migraciones seguras:** rama `feat/a2-migraciones`. Hecho: `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`. Falta: e2e con `xvfb-run` (no está instalado en esta PC).
-
-- **A3 · Atajos:** rama `feat/a3-atajos`. Hecho: mapa único `SHORTCUTS` en `@pos/core` (`shortcuts.ts`) por contexto (global, venta, cobro, búsqueda) con `eventToKey`, `findAction`, `keyLabel`; 9 pruebas de choques y etiquetas. Evento `shortcut` (F5, F10) en `@pos/contracts`. `window.ts` bloquea Ctrl+R, Ctrl+Shift+R y zoom; F5/F10 se reenvían solo en keyDown y sin repetición; F10 y Alt sola se bloquean también al soltar (menú de Windows). Hook `useShortcuts` (`lib/shortcuts.tsx`): no actúa con diálogo abierto ni con el escáner a media lectura (`ScanDetector.isReading`), nunca maneja Enter, Supr con texto borra texto, Ctrl+P no imprime. Shell y Venta usan el mapa; Diagnóstico pasó de F8 a Ctrl+Shift+D. Acciones sin función aún (Ins, Ctrl+P, F5–F8, Supr) muestran aviso. El cobro (F1/F2/F4/←/→) solo está en el mapa. Escáner: una pausa del sistema a media lectura ya no la parte (`ScanDetector`, `maxStallMs`; fotos encadenadas en `scanner.tsx`). Falta: probar a mano F10 y Alt en Windows.
+- **B1 · Usuarios:** rama `feat/b1-usuarios`. Hecho:
+  - **Contraseña en lugar del PIN** (scrypt de `node:crypto`, `timingSafeEqual`, NFC) en inicio de sesión, configuración inicial y e2e. `pin.ts` pasó a `services/password.ts`; el hash conserva el formato, así que un PIN viejo sigue sirviendo como contraseña.
+  - **Migración `0001_wet_morgan_stark`:** `operators.pin_hash` → `password_hash` (renombrada, sin reconstruir la tabla); columnas `must_change_password`, `failed_attempts`, `locked_until`, `mobile_access`; tabla `cash_sessions` (`id` UUID, `business_date` en America/Mexico_City, `opening_cents`). Un `UPDATE` pone `must_change_password = 1` a los usuarios que ya existían: entran con su PIN y deben elegir una contraseña.
+  - **«Comenzar nuevo turno»** (`Login`), `AbrirCaja` («¿Efectivo inicial en caja?», en centavos enteros) y `CambiarContrasena`. Si ya hay caja abierta, entra directo. `draft.save` exige caja abierta. La barra de estado muestra la caja real.
+  - **Usuarios** (pestaña solo con `admin.usuarios`): alta, edición (rol, permisos, «Acceso desde el celular», que solo se guarda), contraseña, desactivar y activar (nunca se borra), desbloquear. Nombre único sin distinguir mayúsculas. La tienda no se queda sin admin activo (se revisa en la misma transacción); nadie se desactiva ni se cambia el rol a sí mismo. Cada cambio va a `outbox` sin hash ni contadores.
+  - **Catálogo de permisos nuevo** en `@pos/core` (21 claves). Inventario, bitácora y administración son «nunca» para cajeros. Buscar con F10 y ver existencia en el ticket no requieren `inventario.ver` (escrito en el catálogo y en `REGLAS-NEGOCIO.md`). Claves viejas (`caja.gasto`, `caja.retiro`, `caja.verReportes`) eliminadas; `sanitizeCashierPermissions` las descarta.
+  - **Bloqueo:** 5 intentos fallidos seguidos → 5 minutos, guardado en SQLite (sobrevive a reiniciar). El intento se cuenta antes de verificar, así una ráfaga en paralelo no logra más de 5 pruebas. Al vencer, el contador vuelve a 0 en el siguiente intento. El admin desbloquea.
+  - **Sesión sin caché:** `AuthService` guarda solo el id y relee de la base el rol, los permisos, si está activo y si debe cambiar la contraseña en cada llamada. Si lo desactivan, la sesión se cierra y la ventana se entera.
+  - **Cambio de contraseña obligatorio en main** (`access.ts`, `checkAccess`): con `must_change_password` solo se atienden `auth.changePassword` y `auth.logout` (y los canales públicos); el resto responde `DEBE_CAMBIAR_CONTRASENA`.
+  - **Escáner en la contraseña:** `isPasswordScan` en `@pos/core`. Es lectura solo con 8 caracteres o más, todos con intervalos dentro de `maxGapMs` y Enter. Una lectura no llama a main ni cuenta como intento; una contraseña de 6 tecleada rápido sí se envía.
+  - Ninguna contraseña ni hash llega a logs, respuestas IPC, `audit_log` ni `outbox` (hay prueba que busca el texto en las filas).
+  - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
+  - Falta: probar a mano con `npm run dev` y una base vieja con PIN; el CI de Windows; mezclar a `main`. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
 ## Siguiente
 
-A4.
+B2 · Catálogo.
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 
@@ -61,10 +80,11 @@ A4.
 
 ## Problemas conocidos
 
-- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`.
+- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`. En B1 sigue fallando igual con `xvfb-run -a` (no se volvió a correr en `main`); como las pruebas son en serie, las que vienen después no se ejecutan, así que en B1 se corrieron con `--grep-invert "si la ventana se cae"`: las otras 15 pasan.
 - La e2e «si la ventana se cae, se recupera…» falla en Fedora como usuario normal (con o sin `xvfb-run`) y pasa en el CI de Windows. Sospecha: sandbox de Chromium. Revisar en otra tarea.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló en el CI de Windows (`Sabritas7501`) y no se reproduce en Fedora, ni con la CPU saturada. Causa: el sistema se trababa más de `maxGapMs` a media lectura y el detector la partía en dos. Mitigado en A3 (detector tolera tropiezos de hasta 300 ms y encadena las fotos); otra e2e provoca el tropiezo a propósito. Con la CPU saturada aún falló 1 de 30 por una pausa mayor que 300 ms. Vigilar el CI.
-- El PIN del inicio de sesión (`PinPad`) perdía dígitos si llegaban en ráfaga o antes de pintar (el listener se enganchaba con `useEffect`). Corregido: referencia al instante y `useLayoutEffect`. El enrutador del escáner ya no interviene en contraseñas, `data-scan="off"` ni `PinPad`; se quitó el aviso «Se leyó un código de barras» de Login, así que un código escaneado en esa pantalla se teclea como PIN.
+- Obsoleto desde B1: el inicio de sesión ya no usa `PinPad`. El enrutador del escáner sigue sin intervenir en contraseñas ni en `data-scan="off"`; en Login, `isPasswordScan` decide si lo escrito fue un lector.
+- Un turno nuevo no cierra la caja anterior: `cash_sessions` solo se abre en B1. El corte que la cierra es de D1; mientras tanto la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app.
 - La pausa mayor que 300 ms a media lectura (`maxStallMs`) sigue sin tolerarse a propósito.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.

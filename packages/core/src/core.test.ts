@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ScanDetector, businessDate, calibrateMaxGap, can, compareCash, defaultCashierPermissions, expectedCash,
-  gramsForAmount, lineAmount, parseKilos, parsePesos, sanitizeCashierPermissions,
+  ALL_PERMISSIONS, PERMISSIONS, ScanDetector, businessDate, calibrateMaxGap, can, compareCash,
+  defaultCashierPermissions, expectedCash, gramsForAmount, grantableToCashier, isPasswordScan, lineAmount, parseKilos,
+  parsePesos, sanitizeCashierPermissions,
 } from './index';
 import type { ScanStep } from './index';
 
@@ -41,7 +42,7 @@ describe('cantidades', () => {
 });
 
 describe('permisos', () => {
-  const cajero = { role: 'cajero' as const, permissions: ['caja.gasto', 'inventario.editar'] };
+  const cajero = { role: 'cajero' as const, permissions: ['caja.salida', 'inventario.editar', 'admin.usuarios'] };
 
   it('el admin puede todo', () => {
     expect(can({ role: 'admin', permissions: [] }, 'inventario.editar')).toBe(true);
@@ -49,13 +50,38 @@ describe('permisos', () => {
 
   it('un cajero solo tiene lo que se le activó', () => {
     expect(can(cajero, 'venta.cobrar')).toBe(true); // siempre
-    expect(can(cajero, 'caja.gasto')).toBe(true); // activado
+    expect(can(cajero, 'caja.salida')).toBe(true); // activado
     expect(can(cajero, 'venta.cancelar')).toBe(false); // no activado
   });
 
   it('un cajero nunca toca el inventario, aunque la lista diga lo contrario', () => {
     expect(can(cajero, 'inventario.editar')).toBe(false);
-    expect(sanitizeCashierPermissions(['inventario.editar', 'caja.gasto', 'x', 'caja.gasto'])).toEqual(['caja.gasto']);
+    expect(sanitizeCashierPermissions(['inventario.editar', 'caja.salida', 'x', 'caja.salida'])).toEqual(['caja.salida']);
+  });
+
+  it('inventario, bitácora y administración son «nunca» para un cajero, estén o no en su lista', () => {
+    const nunca = ALL_PERMISSIONS.filter((p) => PERMISSIONS[p].cajero === 'nunca');
+    expect(nunca).toEqual(expect.arrayContaining([
+      'inventario.ver', 'inventario.editar', 'inventario.ajustar', 'inventario.importar',
+      'reportes.bitacora', 'admin.usuarios', 'admin.configuracion',
+    ]));
+    for (const p of nunca) {
+      expect(can({ role: 'cajero', permissions: [p] }, p)).toBe(false);
+      expect(grantableToCashier()).not.toContain(p);
+    }
+    expect(sanitizeCashierPermissions(nunca)).toEqual([]);
+    expect(can(cajero, 'admin.usuarios')).toBe(false);
+  });
+
+  it('las claves viejas ya no existen y se descartan al leer', () => {
+    expect(sanitizeCashierPermissions(['caja.gasto', 'caja.retiro', 'caja.verReportes'])).toEqual([]);
+  });
+
+  it('un cajero nuevo puede cobrar y abrir caja sin que nadie se lo active', () => {
+    const nuevo = { role: 'cajero' as const, permissions: defaultCashierPermissions() };
+    expect(can(nuevo, 'venta.cobrar')).toBe(true);
+    expect(can(nuevo, 'caja.abrir')).toBe(true);
+    expect(can(nuevo, 'caja.salida')).toBe(false);
   });
 
   it('los permisos por omisión de un cajero son otorgables', () => {
@@ -239,5 +265,35 @@ describe('detector de escáner', () => {
     expect(calibrateMaxGap(8)).toBe(25);
     expect(calibrateMaxGap(20)).toBe(50);
     expect(calibrateMaxGap(60)).toBe(80);
+  });
+});
+
+describe('escáner en el campo de contraseña', () => {
+  const keys = (text: string, gap: number, enter = true) => {
+    const list = [...text].map((key, i) => ({ key, at: i * gap }));
+    return enter ? [...list, { key: 'Enter', at: text.length * gap }] : list;
+  };
+
+  it('8 caracteres o más, rápidos y con Enter es un escaneo', () => {
+    expect(isPasswordScan(keys('7501055300', 5), 40)).toBe(true);
+    expect(isPasswordScan(keys('12345678', 5), 40)).toBe(true);
+  });
+
+  it('una contraseña de 6 tecleada rápido sí se envía', () => {
+    expect(isPasswordScan(keys('abc123', 4), 40)).toBe(false);
+    expect(isPasswordScan(keys('1234567', 4), 40)).toBe(false);
+  });
+
+  it('un intervalo mayor que maxGapMs, aunque sea uno solo, no es escaneo', () => {
+    const slow = keys('7501055300', 5).map((k, i) => (i >= 5 ? { ...k, at: k.at + 60 } : k));
+    expect(isPasswordScan(slow, 40)).toBe(false);
+  });
+
+  it('el Enter tardío tampoco cuenta, y sin Enter no hay escaneo', () => {
+    const late = keys('7501055300', 5);
+    late[late.length - 1] = { key: 'Enter', at: 10 * 5 + 200 };
+    expect(isPasswordScan(late, 40)).toBe(false);
+    expect(isPasswordScan(keys('7501055300', 5, false), 40)).toBe(false);
+    expect(isPasswordScan([], 40)).toBe(false);
   });
 });

@@ -8,9 +8,11 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Equipos:** la tienda solo tiene escáner. No entrega ticket hoy; la impresora queda opcional para después.
 - **Facturación:** no se factura ni se pide RFC.
 - **Impuestos:** los precios son finales, sin desglose de impuestos por ahora.
-- **Inicio de sesión:** el admin entra con correo o PIN; los cajeros, con PIN.
+- **Inicio de sesión:** usuario y contraseña, para el admin y para los cajeros (ya no hay PIN). «Comenzar nuevo turno» pide usuario y contraseña; si no hay caja abierta, sigue «¿Efectivo inicial en caja?».
+- **Bloqueo:** 5 contraseñas incorrectas seguidas bloquean al usuario 5 minutos. El admin puede desbloquearlo. Un usuario nunca se borra: se desactiva, y la tienda no puede quedarse sin un admin activo.
 - **Cajeros:** el admin crea los que quiera y elige caja por cajero o caja compartida.
-- **Permisos de cajero:** configurables. Tocar inventario (cantidades, nombres, precios) está prohibido siempre.
+- **Permisos de cajero:** configurables, del catálogo de `@pos/core`. Tocar inventario (cantidades, nombres, precios) está prohibido siempre.
+- **Buscar y ver existencia no es inventario:** buscar un producto con F10 y ver su existencia en el ticket NO requieren `inventario.ver`. Ese permiso es solo para la pantalla de Productos e Inventario; un cajero sin él busca y vende normal.
 - **Gastos desde la caja:** el cajero autorizado puede pagar desde la caja (al de la Coca, a la de las gorditas).
 - **Retiros parciales:** existen.
 - **Mayoreo:** se elige el tipo de venta y el precio cambia solo. No depende de la cantidad.

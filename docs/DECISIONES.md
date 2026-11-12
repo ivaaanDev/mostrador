@@ -42,6 +42,8 @@ Pruebas automáticas en `e2e/caja.spec.ts`. El foco tras un diálogo nativo se p
 
 ## ADR-003 · Sesiones y permisos
 
+> **Parcialmente reemplazado por ADR-010:** en la PC el inicio de sesión es con usuario y contraseña, no con PIN. Donde abajo dice «PIN», léase contraseña.
+
 ### En la PC
 
 1. **Activación (una sola vez, con internet).** El dueño entra con su correo y contraseña de Supabase. La PC queda ligada a su tienda y guarda la sesión de la nube cifrada con `safeStorage` (protección de Windows). Hoy el esqueleto tiene un modo local sin nube para desarrollar; la activación es el paso 2 del plan.
@@ -175,3 +177,25 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - **Referencia Windows:** controles con borde definido, foco siempre visible y barra de estado abajo con cajero, caja, equipos y nube.
 - **Color:** superficies cálidas y color con intención (verde = cobrar, amarillo = precio de anaquel), sin quedarse en gris.
 - **Estabilidad:** la distribución se decide antes de capacitar y no se mueve entre versiones.
+
+---
+
+## ADR-010 · Contraseña en la caja, con bloqueo persistido y contado antes de verificar
+
+**Contexto.** Un PIN de 4 a 6 dígitos casi no tiene secreto; lo único que lo protege es limitar los intentos. El bloqueo anterior vivía en memoria (reiniciar la app lo borraba) y se contaba después de verificar (varios intentos en paralelo pasaban antes de que se pusiera el bloqueo). La clienta ya usa usuario y contraseña.
+
+**Decisión.**
+- **Contraseña** de 6 a 64 caracteres con scrypt (`node:crypto`), comparación en tiempo constante. Se guarda en `operators.password_hash`; el formato es el mismo del PIN, así que un hash viejo sigue sirviendo.
+- **Los contadores viven en SQLite** (`failed_attempts`, `locked_until`), no en memoria. Reiniciar la app no quita el bloqueo.
+- **El intento se cuenta antes de verificar**, en un solo paso síncrono que lee el estado y escribe el contador. El 5.º intento deja puesto el bloqueo (5 minutos) antes de verificar. Si acierta, se quitan el bloqueo y el contador; si falla, ya está bloqueado.
+- Con el bloqueo vigente no se verifica ni se cuenta. Al vencer, el siguiente intento empieza en 0.
+- Si el usuario no existe o está desactivado, se verifica contra un hash de relleno para que tarde lo mismo.
+- El admin puede desbloquear a un cajero. Un lector de código de barras en el campo no es un intento (la ventana lo descarta con 8 caracteres o más, todos rápidos y Enter), pero esto es solo comodidad: la seguridad es el bloqueo de main.
+- Rol, permisos y si el usuario está activo se leen de la base en cada llamada, sin caché. Mientras `must_change_password` sea 1, main solo atiende cambiar la contraseña y cerrar sesión.
+
+**Consecuencias.**
+- Una ráfaga de intentos en paralelo no logra más de 5 pruebas por ventana de bloqueo, ni siquiera con la correcta al final.
+- Cuatro fallos y un acierto en el 5.º intento entran y dejan el contador en 0 (hay prueba).
+- Quien teclea mal 5 veces queda fuera 5 minutos aunque después acierte; es el costo de no dar pistas. El admin lo resuelve con «Desbloquear».
+- Un atacante con acceso al archivo de la base podría borrar los contadores, pero ya tendría la base entera; el bloqueo protege la pantalla, no el archivo.
+- La bitácora registra intentos fallidos y bloqueos sin la contraseña ni el hash.

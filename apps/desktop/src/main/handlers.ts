@@ -5,6 +5,7 @@ import { app, type BrowserWindow } from 'electron';
 import type { HandlerMap } from './ipc';
 import type { AppServices } from './services';
 import { showMessage } from './dialogs';
+import { PosError } from './errors';
 
 export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | null): HandlerMap {
   return {
@@ -22,14 +23,29 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'setup.createLocal': { auth: 'publico', run: (input) => s.createLocalStore(input) },
 
     'auth.operators': { auth: 'publico', run: () => s.auth.listOperators() },
-    'auth.login': { auth: 'publico', run: ({ operatorId, pin }) => s.auth.login(operatorId, pin) },
+    'auth.login': { auth: 'publico', run: ({ operatorId, password }) => s.auth.login(operatorId, password) },
     'auth.current': { auth: 'publico', run: () => s.auth.current() },
-    'auth.logout': { run: () => { s.auth.logout(); return null; } },
+    'auth.logout': { allowWhileMustChange: true, run: () => { s.auth.logout(); return null; } },
+    'auth.changePassword': { allowWhileMustChange: true, run: ({ current, next }) => s.auth.changePassword(current, next) },
+
+    'cash.status': { run: () => s.cash.status() },
+    'cash.open': {
+      permission: 'caja.abrir',
+      run: ({ openingCents }) => s.cash.open(openingCents, s.auth.current()?.id ?? ''),
+    },
+
+    'users.list': { permission: 'admin.usuarios', run: () => s.users.list() },
+    'users.create': { permission: 'admin.usuarios', run: (input) => s.users.create(input) },
+    'users.update': { permission: 'admin.usuarios', run: (input) => s.users.update(input) },
+    'users.setPassword': { permission: 'admin.usuarios', run: ({ id, password }) => s.users.setPassword(id, password) },
+    'users.setActive': { permission: 'admin.usuarios', run: ({ id, active }) => s.users.setActive(id, active) },
+    'users.unlock': { permission: 'admin.usuarios', run: ({ id }) => s.users.unlock(id) },
 
     'draft.get': { run: () => s.draft.get() },
     'draft.save': {
       permission: 'venta.cobrar',
       run: (draft) => {
+        if (!s.cash.isOpen()) throw new PosError('CONFLICTO', 'Abre la caja antes de vender.');
         if (draft.priceList === 'mayoreo' && !s.can('venta.mayoreo')) {
           throw s.denied('venta.mayoreo');
         }

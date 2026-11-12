@@ -39,7 +39,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'mostrador-db-'));
 });
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  // Cada prueba cierra sus conexiones; los reintentos son solo red de seguridad para Windows.
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 function makeMigrations(steps: Step[]): string {

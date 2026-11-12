@@ -10,24 +10,26 @@ export function Setup() {
   const { setSetup } = useAppState();
   const [storeName, setStoreName] = useState('');
   const [adminName, setAdminName] = useState('');
-  const [pin, setPin] = useState('');
-  const [pin2, setPin2] = useState('');
+  const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const pinError = pin && !/^\d{4,6}$/.test(pin) ? 'El PIN es de 4 a 6 dígitos.' : undefined;
-  const pin2Error = pin2 && pin2 !== pin ? 'Los PIN no coinciden.' : undefined;
+  const passwordError = password && (password.length < 6 || password.length > 64 || password.trim() === '')
+    ? 'Debe tener de 6 a 64 caracteres.'
+    : undefined;
+  const password2Error = password2 && password2 !== password ? 'Las contraseñas no coinciden.' : undefined;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!storeName.trim() || !adminName.trim() || pinError || pin2Error || !pin || pin !== pin2) {
+    if (!storeName.trim() || !adminName.trim() || passwordError || password2Error || !password || password !== password2) {
       setError('Completa todos los campos.');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      setSetup(await call('setup.createLocal', { storeName, adminName, adminPin: pin }));
+      setSetup(await call('setup.createLocal', { storeName, adminName, adminPassword: password }));
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -44,8 +46,8 @@ export function Setup() {
         <TextField label="Nombre de la tienda" value={storeName} onChange={setStoreName} autoFocus />
         <TextField label="Nombre del administrador" value={adminName} onChange={setAdminName} />
         <div className="row-2">
-          <TextField label="PIN del administrador" type="password" inputMode="numeric" value={pin} onChange={setPin} errorMessage={pinError} />
-          <TextField label="Repite el PIN" type="password" inputMode="numeric" value={pin2} onChange={setPin2} errorMessage={pin2Error} />
+          <TextField label="Contraseña del administrador" type="password" value={password} onChange={setPassword} errorMessage={passwordError} />
+          <TextField label="Repite la contraseña" type="password" value={password2} onChange={setPassword2} errorMessage={password2Error} />
         </div>
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <Button type="submit" variant="primary" size="lg" isDisabled={busy}>Crear tienda</Button>

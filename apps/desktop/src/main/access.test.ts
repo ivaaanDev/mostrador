@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { CurrentOperator } from '@pos/contracts';
+import { checkAccess } from './access';
+
+const op = (patch: Partial<CurrentOperator> = {}): CurrentOperator => ({
+  id: 'u1', name: 'Rosa', role: 'cajero', permissions: [], mustChangePassword: false, ...patch,
+});
+
+describe('acceso a los canales', () => {
+  it('sin sesión, un canal normal responde SIN_SESION y uno público pasa', () => {
+    expect(checkAccess({}, null)).toMatchObject({ ok: false, code: 'SIN_SESION' });
+    expect(checkAccess({ auth: 'publico' }, null)).toEqual({ ok: true });
+  });
+
+  it('con la contraseña pendiente, main rechaza cualquier canal con sesión menos cambiar contraseña y cerrar sesión', () => {
+    const must = op({ mustChangePassword: true });
+    for (const spec of [{}, { permission: 'venta.cobrar' as const }, { permission: 'admin.usuarios' as const }, { auth: 'sesion' as const }]) {
+      expect(checkAccess(spec, must)).toMatchObject({ ok: false, code: 'DEBE_CAMBIAR_CONTRASENA' });
+    }
+    expect(checkAccess({ allowWhileMustChange: true }, must)).toEqual({ ok: true });
+  });
+
+  it('los canales públicos siguen respondiendo aunque haya que cambiar la contraseña', () => {
+    expect(checkAccess({ auth: 'publico' }, op({ mustChangePassword: true }))).toEqual({ ok: true });
+  });
+
+  it('con la contraseña pendiente ni un admin entra a usuarios', () => {
+    const admin = op({ role: 'admin', mustChangePassword: true });
+    expect(checkAccess({ permission: 'admin.usuarios' }, admin)).toMatchObject({ ok: false, code: 'DEBE_CAMBIAR_CONTRASENA' });
+  });
+
+  it('el permiso lo decide el catálogo: un cajero no entra a usuarios ni a inventario', () => {
+    const cajero = op({ permissions: ['admin.usuarios', 'inventario.ver'] });
+    expect(checkAccess({ permission: 'admin.usuarios' }, cajero)).toMatchObject({ ok: false, code: 'SIN_PERMISO', denied: 'admin.usuarios' });
+    expect(checkAccess({ permission: 'inventario.ver' }, cajero)).toMatchObject({ ok: false, code: 'SIN_PERMISO' });
+    expect(checkAccess({ permission: 'admin.usuarios' }, op({ role: 'admin' }))).toEqual({ ok: true });
+  });
+});

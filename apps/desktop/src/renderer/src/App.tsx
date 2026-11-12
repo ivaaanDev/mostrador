@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { AppStateProvider, useAppState } from './lib/app-state';
 import { ScannerProvider } from './lib/scanner';
 import { ToastProvider, useToast } from './lib/toast';
+import { AbrirCaja } from './screens/AbrirCaja';
+import { CambiarContrasena } from './screens/CambiarContrasena';
 import { Login } from './screens/Login';
 import { Setup } from './screens/Setup';
 import { Shell } from './screens/Shell';
@@ -21,7 +23,7 @@ export function App() {
 }
 
 function Router() {
-  const { info, setup, operator } = useAppState();
+  const { info, setup, operator, cash } = useAppState();
   const toast = useToast();
 
   useEffect(() => {
@@ -30,5 +32,8 @@ function Router() {
 
   if (!setup.configured) return <Setup />;
   if (!operator) return <Login />;
+  if (operator.mustChangePassword) return <CambiarContrasena operator={operator} />;
+  if (!cash) return <div className="splash">Abriendo la caja…</div>;
+  if (!cash.session) return <AbrirCaja operator={operator} />;
   return <Shell operator={operator} />;
 }
