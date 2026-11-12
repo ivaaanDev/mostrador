@@ -14,6 +14,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Permisos de cajero:** configurables, del catálogo de `@pos/core`. Tocar inventario (cantidades, nombres, precios) está prohibido siempre.
 - **Buscar y ver existencia no es inventario:** buscar un producto con F10 y ver su existencia en el ticket NO requieren `inventario.ver`. Ese permiso es solo para la pantalla de Productos e Inventario; un cajero sin él busca y vende normal.
 - **Productos:** se cuentan en piezas o a granel (en gramos; el precio es por kilo). Todo es entero: dinero en centavos y granel en gramos. Un producto nunca se borra: se desactiva y deja de salir al vender.
+- **Unidad:** no se cambia entre pieza y granel mientras la existencia sea distinta de cero (pieza cuenta piezas; granel, gramos). Lo decide main; con existencia en cero sí se puede.
 - **Precio y costo:** el precio no puede ser negativo. Un producto sin costo, o con precio menor que el costo, se guarda igual; la pantalla avisa y no bloquea.
 - **Códigos de barras:** un producto puede tener varios. Son texto (conservan los ceros) y no se repiten en toda la tienda: si ya existe, el aviso dice a qué producto pertenece.
 - **Buscar:** por las primeras letras de la descripción; con `%` al inicio se busca en cualquier parte. No distingue acentos ni mayúsculas («cafe» encuentra «Café»). Un código exacto aparece primero. Máximo 50 resultados. El cajero no ve el costo.

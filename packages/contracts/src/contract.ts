@@ -102,6 +102,7 @@ export type ProductUnitName = 'pieza' | 'granel';
 export interface ProductSummary {
   readonly id: string;
   readonly description: string;
+  readonly departmentId: string;
   readonly unit: ProductUnitName;
   /** Centavos; por kilo si es granel. */
   readonly priceCents: number;
@@ -113,7 +114,6 @@ export interface ProductSummary {
 
 /** La ficha completa, solo para quien tiene `inventario.ver`. */
 export interface ProductDetail extends ProductSummary {
-  readonly departmentId: string;
   readonly costCents: number | null;
   readonly minStock: number;
   readonly barcodes: readonly string[];

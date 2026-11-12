@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { normalizeText } from '@pos/core';
 import { departments, outbox, productBarcodes, products } from '../db/schema';
+import { recordMovement } from './stock';
 import { toCurrentOperator } from './auth';
 import { CatalogService, NO_DEPARTMENT_ID, SEARCH_LIMIT, WARN_BELOW_COST, WARN_NO_COST, type ProductInput } from './catalog';
 import { openDatabase } from '../db';
@@ -129,6 +130,18 @@ describe('alta y edición de productos', () => {
     expect(() => catalog.create(input({ departmentId: crypto.randomUUID() }))).toThrow(/no existe/);
   });
 
+  it('no deja cambiar entre pieza y granel con existencia distinta de cero; con cero sí', async () => {
+    const { product } = catalog.create(input());
+    const operatorId = (await seedOperator(t.db, { role: 'admin' })).id;
+    t.db.transaction((tx) => recordMovement(tx, { productId: product.id, type: 'entrada', qty: 12, operatorId }));
+    expect(() => catalog.update({ ...input({ unit: 'granel' }), id: product.id })).toThrow(/No se puede cambiar entre pieza y granel/);
+    expect(t.db.select().from(products).where(eq(products.id, product.id)).get()?.unit).toBe('pieza');
+    // Editar otras cosas con la misma unidad sigue permitido.
+    expect(catalog.update({ ...input({ priceCents: 9000 }), id: product.id }).product.priceCents).toBe(9000);
+    t.db.transaction((tx) => recordMovement(tx, { productId: product.id, type: 'ajuste', qty: -12, operatorId }));
+    expect(catalog.update({ ...input({ unit: 'granel' }), id: product.id }).product.unit).toBe('granel');
+  });
+
   it('desactivar nunca borra, y el producto sigue en la base', () => {
     const { product } = catalog.create(input({ barcodes: ['111'] }));
     expect(catalog.setActive(product.id, false).active).toBe(false);
@@ -219,7 +232,7 @@ describe('búsqueda', () => {
     seedProduct(t.db, { description: 'Con costo', costCents: 1234, barcodes: ['555'] });
     for (const hit of [...catalog.search('con costo'), catalog.byBarcode('555')!]) {
       expect(hit).not.toHaveProperty('costCents');
-      expect(Object.keys(hit).sort()).toEqual(['active', 'description', 'id', 'priceCents', 'stockQty', 'unit', 'wholesalePriceCents']);
+      expect(Object.keys(hit).sort()).toEqual(['active', 'departmentId', 'description', 'id', 'priceCents', 'stockQty', 'unit', 'wholesalePriceCents']);
     }
   });
 });

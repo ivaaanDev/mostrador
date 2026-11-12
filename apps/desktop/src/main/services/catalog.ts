@@ -3,6 +3,7 @@
 //   - Nunca se borra nada: se desactiva. «Sin departamento» no se puede desactivar.
 //   - El precio no puede ser negativo. Costo vacío o precio menor al costo se permiten, con aviso.
 //   - Los códigos son texto, se recortan y son únicos en toda la tienda; si chocan, el error dice con qué producto.
+//   - La unidad (pieza o granel) no cambia mientras la existencia sea distinta de cero.
 //   - La búsqueda nunca devuelve el costo ni más de 50 filas.
 //   - Cada alta o cambio se escribe en `outbox` en la misma transacción. La existencia (`stock_qty`) no viaja
 //     en el producto: la nube la deriva de los movimientos (ADR-011).
@@ -41,6 +42,7 @@ export interface ProductInput {
 const summaryColumns = {
   id: products.id,
   description: products.description,
+  departmentId: products.departmentId,
   unit: products.unit,
   priceCents: products.priceCents,
   wholesalePriceCents: products.wholesalePriceCents,
@@ -147,6 +149,9 @@ export class CatalogService {
 
     const { before, after } = this.db.transaction((tx) => {
       const current = this.#find(tx, input.id);
+      if (input.unit !== current.unit && current.stockQty !== 0) {
+        throw new PosError('CONFLICTO', `«${current.description}» tiene existencia (${current.stockQty}). No se puede cambiar entre pieza y granel mientras la existencia no sea cero.`);
+      }
       if (input.departmentId !== current.departmentId) this.#assertDepartmentUsable(tx, input.departmentId);
       this.#assertCodesFree(tx, codes, current.id);
 

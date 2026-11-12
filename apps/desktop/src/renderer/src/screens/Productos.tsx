@@ -27,6 +27,7 @@ export function Productos({ operator }: { operator: CurrentOperator }) {
   const [deactivating, setDeactivating] = useState<ProductSummary | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const lastRequest = useRef(0);
+  const departmentNames = new Map(departments.map((d) => [d.id, d.name]));
 
   const search = useCallback((text: string) => {
     const mine = ++lastRequest.current;
@@ -75,12 +76,13 @@ export function Productos({ operator }: { operator: CurrentOperator }) {
 
       <table className="products-table" aria-label="Productos">
         <thead>
-          <tr><th>Descripción</th><th>Unidad</th><th className="num">Precio</th><th className="num">Existencia</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr>
+          <tr><th>Descripción</th><th>Departamento</th><th>Unidad</th><th className="num">Precio</th><th className="num">Existencia</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr>
         </thead>
         <tbody>
           {rows.map((p) => (
             <tr key={p.id} data-inactive={p.active ? undefined : ''}>
               <td><strong>{p.description}</strong></td>
+              <td>{departmentNames.get(p.departmentId) ?? '—'}</td>
               <td>{p.unit === 'granel' ? 'Granel (por kilo)' : 'Pieza'}</td>
               <td className="num">{formatMXN(p.priceCents)}</td>
               <td className="num">{stockLabel(p)}</td>
