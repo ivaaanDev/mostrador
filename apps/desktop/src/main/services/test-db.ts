@@ -17,24 +17,46 @@ export interface TestDb extends OpenedDatabase {
   cleanup(): void;
 }
 
-export function openTestDb(migrations = MIGRATIONS): TestDb {
-  const root = mkdtempSync(join(tmpdir(), 'mostrador-svc-'));
-  const opened = openDatabase(join(root, 'tienda.db'), migrations, join(root, 'respaldos'));
+export const makeTestRoot = (): string => mkdtempSync(join(tmpdir(), 'mostrador-svc-'));
+
+/**
+ * Borra una carpeta temporal. Antes hay que cerrar TODAS las conexiones de SQLite que tenga abiertas:
+ * Windows no deja borrar un archivo abierto. Los reintentos son solo red de seguridad (antivirus, indexador).
+ */
+export const removeDir = (dir: string): void => {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+};
+
+/**
+ * Abre una base real en `root` (una carpeta nueva si no se da). `cleanup()` cierra la conexión y borra la carpeta.
+ * Si abrir falla, la carpeta se borra aquí mismo: quien llama no recibe nada que limpiar.
+ */
+export function openTestDb(migrations = MIGRATIONS, root = makeTestRoot()): TestDb {
+  let opened: OpenedDatabase;
+  try {
+    opened = openDatabase(join(root, 'tienda.db'), migrations, join(root, 'respaldos'));
+  } catch (err) {
+    removeDir(root);
+    throw err;
+  }
   return {
     ...opened,
     root,
     audit: createAudit(opened.db),
     cleanup() {
       try { opened.sqlite.close(); } catch { /* ya cerrada */ }
-      rmSync(root, { recursive: true, force: true });
+      removeDir(root);
     },
   };
 }
 
-/** Carpeta de migraciones con solo las primeras `count` (para probar el paso de una versión a otra). */
-export function migrationsUpTo(count: number): string {
-  const folder = mkdtempSync(join(tmpdir(), 'mostrador-mig-'));
-  mkdirSync(join(folder, 'meta'));
+/**
+ * Carpeta de migraciones con solo las primeras `count` (para probar el paso de una versión a otra).
+ * Vive dentro de `root`, así se borra junto con él.
+ */
+export function migrationsUpTo(count: number, root: string): string {
+  const folder = join(root, `migraciones-hasta-${count}`);
+  mkdirSync(join(folder, 'meta'), { recursive: true });
   const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> };
   journal.entries = journal.entries.slice(0, count);
   writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify(journal));

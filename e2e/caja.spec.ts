@@ -68,7 +68,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await app?.close();
-  rmSync(dataDir, { recursive: true, force: true });
+  // Con la app ya cerrada; los reintentos son solo red de seguridad para Windows (antivirus, indexador).
+  rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 test('configura la tienda con contraseña, inicia el turno y abre la caja con el efectivo inicial', async () => {

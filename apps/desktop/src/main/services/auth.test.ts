@@ -5,7 +5,7 @@ import type { CurrentOperator } from '@pos/contracts';
 import { auditLog, operators, outbox } from '../db/schema';
 import { AuthService, LOCK_MS } from './auth';
 import { hashPassword } from './password';
-import { migrationsUpTo, openTestDb, seedOperator, type TestDb } from './test-db';
+import { MIGRATIONS, makeTestRoot, migrationsUpTo, openTestDb, seedOperator, type TestDb } from './test-db';
 import { UsersService } from './users';
 
 let t: TestDb;
@@ -205,20 +205,26 @@ describe('sesión sin caché', () => {
 
 describe('cambio de contraseña obligatorio', () => {
   it('un usuario con PIN de las pruebas no rompe la migración: entra con su PIN y debe elegir una contraseña', async () => {
-    t.cleanup();
-    // Base en la versión anterior (0000), con un usuario guardado con `pin_hash`.
-    const old = openTestDb(migrationsUpTo(1));
-    const pinHash = await hashPassword('2580');
-    old.sqlite.prepare(
-      `INSERT INTO operators (id, name, role, pin_hash, permissions, active, created_at, updated_at)
-       VALUES ('11111111-1111-4111-8111-111111111111', 'Doña Mary', 'admin', ?, '[]', 1, 'x', 'x')`,
-    ).run(pinHash);
-    old.sqlite.close();
+    t.cleanup(); // la base que abrió beforeEach: este caso arma la suya, en una carpeta propia
+    const root = makeTestRoot();
 
-    // Mismo archivo, ahora con todas las migraciones.
-    const { openDatabase } = await import('../db');
-    const migrated = openDatabase(`${old.root}/tienda.db`, (await import('./test-db')).MIGRATIONS, `${old.root}/respaldos`);
-    t = { ...old, ...migrated, audit: (await import('./audit')).createAudit(migrated.db) };
+    // Base en la versión anterior (0000), con un usuario guardado con `pin_hash`.
+    const pinHash = await hashPassword('2580');
+    const old = openTestDb(migrationsUpTo(1, root), root);
+    try {
+      old.sqlite.prepare(
+        `INSERT INTO operators (id, name, role, pin_hash, permissions, active, created_at, updated_at)
+         VALUES ('11111111-1111-4111-8111-111111111111', 'Doña Mary', 'admin', ?, '[]', 1, 'x', 'x')`,
+      ).run(pinHash);
+    } catch (err) {
+      old.cleanup(); // si el INSERT falla, no queda ni la conexión ni la carpeta
+      throw err;
+    }
+    old.sqlite.close(); // Windows no deja reabrir ni borrar con la conexión vieja abierta
+
+    // Mismo archivo, ahora con todas las migraciones. Esta es la única conexión que queda abierta
+    // y la cierra afterEach (t.cleanup), que también borra la carpeta.
+    t = openTestDb(MIGRATIONS, root);
 
     const auth = makeAuth();
     const op = await auth.login('11111111-1111-4111-8111-111111111111', '2580');
