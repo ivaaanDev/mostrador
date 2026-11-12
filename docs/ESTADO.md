@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** [hash y mensaje]
-**Semana del plan:** A (4 al 6 de noviembre): base para trabajar rápido.
+**Último commit en main:** `308074d feat/a3 atajos (#3)`
+**Semana del plan:** B (9 al 13 de noviembre): usuarios y catálogo. La semana A está terminada.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -26,17 +26,24 @@
 
 Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
+## Semana A · terminada
+
+- **A1 · Repo y CI:** mezclada (#1). Workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía.
+
+- **A2 · Migraciones seguras:** mezclada (#2). `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`.
+
+- **A3 · Atajos:** mezclada a `main` (#3), con las 13 e2e en verde en Windows. Mapa único `SHORTCUTS` en `@pos/core` (`shortcuts.ts`) por contexto (global, venta, cobro, búsqueda) con `eventToKey`, `findAction`, `keyLabel`; 9 pruebas de choques y etiquetas. Evento `shortcut` (F5, F10) en `@pos/contracts`. `window.ts` bloquea Ctrl+R, Ctrl+Shift+R y zoom; F5/F10 se reenvían solo en keyDown y sin repetición; F10 y Alt sola se bloquean también al soltar (menú de Windows). Hook `useShortcuts` (`lib/shortcuts.tsx`): no actúa con diálogo abierto ni con el escáner a media lectura (`ScanDetector.isReading`), nunca maneja Enter, Supr con texto borra texto, Ctrl+P no imprime. Shell y Venta usan el mapa; Diagnóstico pasó de F8 a Ctrl+Shift+D. Acciones sin función aún (Ins, Ctrl+P, F5–F8, Supr) muestran aviso. El cobro (F1/F2/F4/←/→) solo está en el mapa. Escáner: una pausa del sistema a media lectura ya no la parte (`ScanDetector`, `maxStallMs`; fotos encadenadas en `scanner.tsx`).
+
+- **A4 · Prueba en Windows:** aprobada el 7 de noviembre. Probados: F10, Alt sola, F5 sin recarga, Ctrl+R, Ctrl+Shift+R, Ctrl+P, zoom, F1/F3, Supr con texto, instancia única y Alt+F4.
+  - **Pendiente de verificar en C1:** F5 cambia de ticket, Ctrl+P abre artículo común, Supr con el buscador vacío borra el renglón.
+
 ## En curso
 
-- **A1 · Repo y CI:** rama `feat/a1-repo-ci`. Hecho: workflow `.github/workflows/windows.yml` (check, e2e, `dist:win`, sube el `.exe`; si fallan las e2e sube `test-results/`) y candado `scripts/require-windows.mjs` en `dist:win`. `.gitattributes` ya existía. Falta: primera corrida verde en GitHub tras el push.
-
-- **A2 · Migraciones seguras:** rama `feat/a2-migraciones`. Hecho: `openDatabase` revisa `foreign_key_check` (conteo por tabla y tabla padre, sin `rowid`), migra con `foreign_keys=OFF` y, si hay violaciones nuevas o error, aparta la base como `tienda.db.fallida-<fecha>`, restaura el respaldo de forma atómica (`.tmp` y renombrado, con 3 reintentos ante EBUSY/EPERM), escribe `migracion-fallida.json` (con `restored`) y lanza `MigrationFailedError`. `main/index.ts` muestra el aviso según el caso (restaurado, base nueva, restauración fallida) con `showMessage(null, …)` y sale. Pruebas: 12 en `db/index.test.ts` y 3 del journal; `apps/desktop` ahora tiene script `test`. Falta: e2e con `xvfb-run` (no está instalado en esta PC).
-
-- **A3 · Atajos:** rama `feat/a3-atajos`. Hecho: mapa único `SHORTCUTS` en `@pos/core` (`shortcuts.ts`) por contexto (global, venta, cobro, búsqueda) con `eventToKey`, `findAction`, `keyLabel`; 9 pruebas de choques y etiquetas. Evento `shortcut` (F5, F10) en `@pos/contracts`. `window.ts` bloquea Ctrl+R, Ctrl+Shift+R y zoom; F5/F10 se reenvían solo en keyDown y sin repetición; F10 y Alt sola se bloquean también al soltar (menú de Windows). Hook `useShortcuts` (`lib/shortcuts.tsx`): no actúa con diálogo abierto ni con el escáner a media lectura (`ScanDetector.isReading`), nunca maneja Enter, Supr con texto borra texto, Ctrl+P no imprime. Shell y Venta usan el mapa; Diagnóstico pasó de F8 a Ctrl+Shift+D. Acciones sin función aún (Ins, Ctrl+P, F5–F8, Supr) muestran aviso. El cobro (F1/F2/F4/←/→) solo está en el mapa. Escáner: una pausa del sistema a media lectura ya no la parte (`ScanDetector`, `maxStallMs`; fotos encadenadas en `scanner.tsx`). Falta: probar a mano F10 y Alt en Windows.
+- **B1 · Usuarios:** rama `feat/b1-usuarios`. Usuario y contraseña (scrypt) en lugar del PIN, «Comenzar nuevo turno» con efectivo inicial, alta, edición y baja de cajeros, catálogo de permisos y bloqueo por intentos. Plan aprobado; en desarrollo.
 
 ## Siguiente
 
-A4.
+B2 · Catálogo.
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 
