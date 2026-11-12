@@ -199,3 +199,18 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - Quien teclea mal 5 veces queda fuera 5 minutos aunque después acierte; es el costo de no dar pistas. El admin lo resuelve con «Desbloquear».
 - Un atacante con acceso al archivo de la base podría borrar los contadores, pero ya tendría la base entera; el bloqueo protege la pantalla, no el archivo.
 - La bitácora registra intentos fallidos y bloqueos sin la contraseña ni el hash.
+
+## ADR-011 · La existencia no viaja en el producto; la nube la deriva de los movimientos
+
+**Contexto.** `products.stock_qty` es una caché que main mueve en la misma transacción que cada fila de `stock_movements`. Si el producto también mandara `stock_qty` a la nube, un reenvío tardío de un producto viejo podría pisar una existencia más nueva, y habría dos fuentes para el mismo número.
+
+**Decisión.**
+- El payload de `products` en `outbox` lleva los datos del producto y sus códigos, **sin `stock_qty`** (ni `search_text`, que se recalcula).
+- Cada movimiento viaja como su propia fila (`stock_movements`, UUID, solo se agrega). La nube calcula la existencia sumando los movimientos.
+- En la caja, `stock_qty` = suma de los movimientos del producto; hay prueba. Los triggers de la migración 0002 impiden editar o borrar un movimiento.
+
+**Consecuencias.**
+- Reenviar no duplica ni pisa: los movimientos tienen UUID y el producto no trae existencia.
+- La vista de existencias del celular depende de sumar movimientos en Supabase (semana E).
+- Los 10 departamentos sembrados por la migración 0002 tienen UUID fijos y no pasan por `outbox`: la migración de Supabase debe sembrar los mismos.
+

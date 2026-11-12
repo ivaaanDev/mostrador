@@ -53,9 +53,24 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
   - Falta: probar a mano con `npm run dev` y una base vieja con PIN. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
+- **B2 · Catálogo:** rama `feat/b2-catalogo`. Hecho:
+  - **Migración `0002_catalogo`** (sin reconstruir tablas): `departments` (`name_key` único sin acentos), `products`, `product_barcodes` (código texto, único en la tienda), `stock_movements` y los índices. Siembra de los 10 departamentos con UUID fijos (sin `outbox`). Dos triggers dejan `stock_movements` solo para agregar (no están en el snapshot de Drizzle; ver `TRAMPAS.md`). `CHECK` en SQL para precio, costo, mayoreo y mínimo ≥ 0.
+  - **`normalizeText`** en `@pos/core` (minúsculas y sin acentos) para `search_text` y `name_key`.
+  - **`CatalogService`** (`services/catalog.ts`): búsqueda por prefijo (rango sobre el índice), con `%` en cualquier parte, código exacto primero, máximo 50, sin costo en los resultados; `byBarcode` (solo activos, o también inactivos en Productos); alta, edición y activar o desactivar con `outbox` en la misma transacción; avisos de «sin costo» y «precio menor al costo»; código repetido con el nombre del otro producto; departamentos (alta, renombrar, activar; «Sin departamento» no se desactiva).
+  - **`recordMovement`** (`services/stock.ts`): movimiento y `stock_qty` en la misma transacción, con su fila en `outbox`. Todavía no lo llama ninguna pantalla (C1 y D3). ADR-011: `stock_qty` no viaja en el producto.
+  - **Canales:** `products.search` y `products.byBarcode` con `venta.cobrar` (con `includeInactive`, además `inventario.ver`); `products.get` y `departments.list` con `inventario.ver`; alta, edición y activar con `inventario.editar`.
+  - **Pantalla Productos (F3)** (`screens/Productos.tsx`, reemplaza al esqueleto `Inventario.tsx`): lista con búsqueda, alta, edición, códigos con chips, activar y desactivar, y diálogo de departamentos. El escáner, con la ventana cerrada, abre la ficha (aunque esté desactivado) o el alta con ese código; con la ventana abierta agrega el código a la lista. La lista no muestra el departamento (no va en `ProductSummary`); está en la ficha.
+  - Pruebas: normalización; catálogo (siembra, búsqueda, `%`, acentos, código, límite de 50, duplicados, avisos, `outbox`, `byBarcode` con inactivos, migración 0002 sobre una base de B1); existencias (`stock_qty` = suma de movimientos, triggers en `sqlite_master`, solo se agrega); permisos del cajero; rendimiento con 5,000 productos (mediana < 50 ms y `EXPLAIN QUERY PLAN` con el índice de `search_text`). E2e: las dos del escáner en inventario pasaron a Productos (campo «Descripción»), alta con dos códigos y búsqueda por «cafe», «%molido» y cada código, código repetido, y el cajero sin F3 ni canales de edición.
+  - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos); el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-B2 · Catálogo.
+B3 · Importador del CSV.
+
+### Pendientes para E1
+
+- La migración de Supabase debe sembrar los mismos 10 departamentos, con los mismos UUID que `apps/desktop/drizzle/0002_catalogo.sql`. La caja no los manda por `outbox`.
+- La nube deriva la existencia sumando `stock_movements`; el producto no trae `stock_qty` (ADR-011).
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 

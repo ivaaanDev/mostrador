@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, type OpenedDatabase } from '../db';
-import { operators } from '../db/schema';
+import { operators, productBarcodes, products } from '../db/schema';
+import { normalizeText } from '@pos/core';
+import { NO_DEPARTMENT_ID } from './catalog';
 import { createAudit, type Audit } from './audit';
 import { hashPassword } from './password';
 
@@ -81,4 +83,28 @@ export async function seedOperator(
     createdAt: at,
     updatedAt: at,
   }).returning().get();
+}
+
+/** Un producto directo en la base (sin pasar por el servicio). Para pruebas de búsqueda, existencias y rendimiento. */
+export function seedProduct(
+  db: OpenedDatabase['db'],
+  input: { description: string; barcodes?: string[]; priceCents?: number; costCents?: number | null; unit?: 'pieza' | 'granel'; active?: boolean; departmentId?: string },
+) {
+  const at = '2026-11-12T12:00:00.000Z';
+  const row = db.insert(products).values({
+    id: crypto.randomUUID(),
+    description: input.description,
+    searchText: normalizeText(input.description),
+    departmentId: input.departmentId ?? NO_DEPARTMENT_ID,
+    unit: input.unit ?? 'pieza',
+    costCents: input.costCents ?? null,
+    priceCents: input.priceCents ?? 1000,
+    active: input.active ?? true,
+    createdAt: at,
+    updatedAt: at,
+  }).returning().get();
+  for (const code of input.barcodes ?? []) {
+    db.insert(productBarcodes).values({ id: crypto.randomUUID(), productId: row.id, code, createdAt: at }).run();
+  }
+  return row;
 }

@@ -12,6 +12,7 @@ import { createAudit, type Audit } from './audit';
 import { AuthService } from './auth';
 import { BackupService } from './backup';
 import { CashService } from './cash';
+import { CatalogService } from './catalog';
 import { DraftService } from './draft';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
@@ -26,6 +27,7 @@ export interface AppServices {
   readonly auth: AuthService;
   readonly users: UsersService;
   readonly cash: CashService;
+  readonly catalog: CatalogService;
   readonly draft: DraftService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
@@ -51,6 +53,7 @@ export function createServices(deps: {
   const auth = new AuthService(deps.db, audit, (op) => deps.emit('session.changed', op));
   const users = new UsersService(deps.db, audit, auth);
   const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
+  const catalog = new CatalogService(deps.db, audit, auth);
   const draft = new DraftService(deps.db);
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !draft.hasItems());
@@ -63,6 +66,7 @@ export function createServices(deps: {
     auth,
     users,
     cash,
+    catalog,
     draft,
     devices,
     updater,

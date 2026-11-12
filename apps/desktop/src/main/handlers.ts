@@ -41,6 +41,31 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'users.setActive': { permission: 'admin.usuarios', run: ({ id, active }) => s.users.setActive(id, active) },
     'users.unlock': { permission: 'admin.usuarios', run: ({ id }) => s.users.unlock(id) },
 
+    // Buscar y escanear en la caja no requieren `inventario.ver` (REGLAS-NEGOCIO.md). Ver también los inactivos, sí.
+    'products.search': {
+      permission: 'venta.cobrar',
+      run: ({ query, includeInactive }) => {
+        if (includeInactive && !s.can('inventario.ver')) throw s.denied('inventario.ver');
+        return s.catalog.search(query, { includeInactive: includeInactive ?? false });
+      },
+    },
+    'products.byBarcode': {
+      permission: 'venta.cobrar',
+      run: ({ code, includeInactive }) => {
+        if (includeInactive && !s.can('inventario.ver')) throw s.denied('inventario.ver');
+        return s.catalog.byBarcode(code, { includeInactive: includeInactive ?? false });
+      },
+    },
+    'products.get': { permission: 'inventario.ver', run: ({ id }) => s.catalog.get(id) },
+    'products.create': { permission: 'inventario.editar', run: (input) => s.catalog.create(input) },
+    'products.update': { permission: 'inventario.editar', run: (input) => s.catalog.update(input) },
+    'products.setActive': { permission: 'inventario.editar', run: ({ id, active }) => s.catalog.setActive(id, active) },
+
+    'departments.list': { permission: 'inventario.ver', run: () => s.catalog.listDepartments() },
+    'departments.create': { permission: 'inventario.editar', run: ({ name }) => s.catalog.createDepartment(name) },
+    'departments.update': { permission: 'inventario.editar', run: ({ id, name }) => s.catalog.renameDepartment(id, name) },
+    'departments.setActive': { permission: 'inventario.editar', run: ({ id, active }) => s.catalog.setDepartmentActive(id, active) },
+
     'draft.get': { run: () => s.draft.get() },
     'draft.save': {
       permission: 'venta.cobrar',

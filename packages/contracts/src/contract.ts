@@ -23,6 +23,26 @@ const PermissionList = z.array(z.string().max(64)).max(64);
 /** Efectivo inicial: centavos, entero, hasta $100,000. */
 const Cents = z.number().int('El monto debe ser en centavos enteros.').min(0).max(10_000_000);
 
+/** Precio o costo: centavos enteros, hasta $100,000. */
+const Money = z.number().int('El importe debe ser en centavos enteros.').min(0, 'El importe no puede ser negativo.').max(10_000_000);
+const ProductUnit = z.enum(['pieza', 'granel']);
+const Barcode = z.string().trim().min(1).max(64);
+
+/** Campos de un producto al darlo de alta o editarlo. El costo y el mayoreo pueden ir vacíos (null). */
+const ProductFields = {
+  description: z.string().trim().min(1, 'Escribe la descripción.').max(120, 'La descripción es de hasta 120 letras.'),
+  departmentId: Id,
+  unit: ProductUnit,
+  costCents: Money.nullable(),
+  priceCents: Money,
+  wholesalePriceCents: Money.nullable(),
+  /** Piezas, o gramos si es granel. */
+  minStock: z.number().int().min(0).max(100_000_000),
+  barcodes: z.array(Barcode).max(20, 'Un producto puede tener hasta 20 códigos.'),
+};
+
+const DepartmentName = z.string().trim().min(2, 'El nombre es de 2 a 40 letras.').max(40, 'El nombre es de 2 a 40 letras.');
+
 // ---------------------------------------------------------------- tipos de salida
 
 export interface AppInfo {
@@ -74,6 +94,43 @@ export interface CashSession {
 export interface CashStatus {
   /** La caja abierta, o null si hay que abrirla. */
   readonly session: CashSession | null;
+}
+
+export type ProductUnitName = 'pieza' | 'granel';
+
+/** Lo que ve la caja al buscar o escanear. Nunca incluye el costo. */
+export interface ProductSummary {
+  readonly id: string;
+  readonly description: string;
+  readonly unit: ProductUnitName;
+  /** Centavos; por kilo si es granel. */
+  readonly priceCents: number;
+  readonly wholesalePriceCents: number | null;
+  /** Caché de existencia: piezas, o gramos si es granel. */
+  readonly stockQty: number;
+  readonly active: boolean;
+}
+
+/** La ficha completa, solo para quien tiene `inventario.ver`. */
+export interface ProductDetail extends ProductSummary {
+  readonly departmentId: string;
+  readonly costCents: number | null;
+  readonly minStock: number;
+  readonly barcodes: readonly string[];
+}
+
+export interface ProductSaveResult {
+  readonly product: ProductDetail;
+  /** Avisos que no bloquean (sin costo, precio menor al costo). */
+  readonly warnings: readonly string[];
+}
+
+export interface Department {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean;
+  /** «Sin departamento»: no se puede desactivar. */
+  readonly locked: boolean;
 }
 
 export const DraftLine = z.object({
@@ -156,6 +213,19 @@ export const contract = {
   'users.setPassword': channel<UserSummary>()(z.object({ id: Id, password: Password })),
   'users.setActive': channel<UserSummary>()(z.object({ id: Id, active: z.boolean() })),
   'users.unlock': channel<UserSummary>()(z.object({ id: Id })),
+
+  /** Con `includeInactive` (pantalla Productos) también exige `inventario.ver`. */
+  'products.search': channel<ProductSummary[]>()(z.object({ query: z.string().max(80), includeInactive: z.boolean().optional() })),
+  'products.byBarcode': channel<ProductSummary | null>()(z.object({ code: Barcode, includeInactive: z.boolean().optional() })),
+  'products.get': channel<ProductDetail>()(z.object({ id: Id })),
+  'products.create': channel<ProductSaveResult>()(z.object(ProductFields)),
+  'products.update': channel<ProductSaveResult>()(z.object({ id: Id, ...ProductFields, active: z.boolean().optional() })),
+  'products.setActive': channel<ProductDetail>()(z.object({ id: Id, active: z.boolean() })),
+
+  'departments.list': channel<Department[]>()(Empty),
+  'departments.create': channel<Department>()(z.object({ name: DepartmentName })),
+  'departments.update': channel<Department>()(z.object({ id: Id, name: DepartmentName })),
+  'departments.setActive': channel<Department>()(z.object({ id: Id, active: z.boolean() })),
 
   'draft.get': channel<Draft | null>()(Empty),
   'draft.save': channel<null>()(Draft),
