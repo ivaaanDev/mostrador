@@ -58,6 +58,26 @@ describe('inicio de sesión', () => {
   });
 });
 
+describe('el quinto intento se verifica antes de bloquear', () => {
+  it('4 contraseñas incorrectas y luego la correcta: entra, no queda bloqueado y el contador vuelve a 0', async () => {
+    const u = await seedOperator(t.db);
+    const auth = makeAuth();
+    for (let i = 0; i < 4; i++) await expect(auth.login(u.id, 'mal')).rejects.toMatchObject({ code: 'CREDENCIALES' });
+    expect(row(u.id).failedAttempts).toBe(4);
+
+    // Es el 5.º intento: se verifica, y como acierta no hay bloqueo.
+    const op = await auth.login(u.id, 'clave-segura-1');
+    expect(op.id).toBe(u.id);
+    expect(auth.current()?.id).toBe(u.id);
+    expect(row(u.id)).toMatchObject({ failedAttempts: 0, lockedUntil: null });
+
+    // El contador de verdad empezó de nuevo: hacen falta otros 5 fallos para bloquear.
+    auth.logout();
+    for (let i = 0; i < 4; i++) await expect(auth.login(u.id, 'mal')).rejects.toMatchObject({ code: 'CREDENCIALES' });
+    await expect(auth.login(u.id, 'mal')).rejects.toMatchObject({ code: 'BLOQUEADO' });
+  });
+});
+
 describe('bloqueo por intentos', () => {
   const failFive = async (auth: AuthService, id: string) => {
     for (let i = 0; i < 4; i++) await expect(auth.login(id, 'mal')).rejects.toMatchObject({ code: 'CREDENCIALES' });
