@@ -3,7 +3,7 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `308074d feat/a3 atajos (#3)`
+**Último commit en main:** `5a12f4c feat/b1 usuarios (#4)`
 **Semana del plan:** B (9 al 13 de noviembre): usuarios y catálogo. La semana A está terminada.
 **Entrega:** viernes 11 de diciembre de 2026.
 
@@ -37,9 +37,9 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 - **A4 · Prueba en Windows:** aprobada el 7 de noviembre. Probados: F10, Alt sola, F5 sin recarga, Ctrl+R, Ctrl+Shift+R, Ctrl+P, zoom, F1/F3, Supr con texto, instancia única y Alt+F4.
   - **Pendiente de verificar en C1:** F5 cambia de ticket, Ctrl+P abre artículo común, Supr con el buscador vacío borra el renglón.
 
-## En curso
+## Semana B
 
-- **B1 · Usuarios:** rama `feat/b1-usuarios`. Hecho:
+- **B1 · Usuarios:** mezclada (#4). Hecho:
   - **Contraseña en lugar del PIN** (scrypt de `node:crypto`, `timingSafeEqual`, NFC) en inicio de sesión, configuración inicial y e2e. `pin.ts` pasó a `services/password.ts`; el hash conserva el formato, así que un PIN viejo sigue sirviendo como contraseña.
   - **Migración `0001_wet_morgan_stark`:** `operators.pin_hash` → `password_hash` (renombrada, sin reconstruir la tabla); columnas `must_change_password`, `failed_attempts`, `locked_until`, `mobile_access`; tabla `cash_sessions` (`id` UUID, `business_date` en America/Mexico_City, `opening_cents`). Un `UPDATE` pone `must_change_password = 1` a los usuarios que ya existían: entran con su PIN y deben elegir una contraseña.
   - **«Comenzar nuevo turno»** (`Login`), `AbrirCaja` («¿Efectivo inicial en caja?», en centavos enteros) y `CambiarContrasena`. Si ya hay caja abierta, entra directo. `draft.save` exige caja abierta. La barra de estado muestra la caja real.
@@ -51,7 +51,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Escáner en la contraseña:** `isPasswordScan` en `@pos/core`. Es lectura solo con 8 caracteres o más, todos con intervalos dentro de `maxGapMs` y Enter. Una lectura no llama a main ni cuenta como intento; una contraseña de 6 tecleada rápido sí se envía.
   - Ninguna contraseña ni hash llega a logs, respuestas IPC, `audit_log` ni `outbox` (hay prueba que busca el texto en las filas).
   - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
-  - Falta: probar a mano con `npm run dev` y una base vieja con PIN; el CI de Windows; mezclar a `main`. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
+  - Falta: probar a mano con `npm run dev` y una base vieja con PIN. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
 ## Siguiente
 
@@ -88,3 +88,4 @@ B2 · Catálogo.
 - Un turno nuevo no cierra la caja anterior: `cash_sessions` solo se abre en B1. El corte que la cierra es de D1; mientras tanto la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app.
 - La pausa mayor que 300 ms a media lectura (`maxStallMs`) sigue sin tolerarse a propósito.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.
+- En Fedora, `datos/` y `respaldos/` quedan con permisos 755 y `tienda.db` con 644. Para F2: carpetas 0700 y archivos 0600.
