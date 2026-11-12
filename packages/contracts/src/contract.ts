@@ -10,7 +10,18 @@ const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ inpu
 
 const Empty = z.undefined();
 const Id = z.uuid();
-const Pin = z.string().regex(/^\d{4,6}$/, 'El PIN es de 4 a 6 dígitos.');
+/** Contraseña nueva: de 6 a 64 caracteres, no solo espacios. No se recorta: se guarda tal cual se escribe. */
+export const Password = z.string()
+  .min(6, 'La contraseña debe tener de 6 a 64 caracteres.')
+  .max(64, 'La contraseña debe tener de 6 a 64 caracteres.')
+  .refine((value) => value.trim() !== '', 'La contraseña no puede ser solo espacios.');
+/** Para entrar: más permisiva, así una contraseña vieja (un PIN de 4 dígitos) pasa la validación. */
+const LoginPassword = z.string().min(1, 'Escribe tu contraseña.').max(128, 'La contraseña es demasiado larga.');
+const UserName = z.string().trim().min(2, 'El nombre es de 2 a 40 letras.').max(40, 'El nombre es de 2 a 40 letras.');
+const RoleSchema = z.enum(['admin', 'cajero']);
+const PermissionList = z.array(z.string().max(64)).max(64);
+/** Efectivo inicial: centavos, entero, hasta $100,000. */
+const Cents = z.number().int('El monto debe ser en centavos enteros.').min(0).max(10_000_000);
 
 // ---------------------------------------------------------------- tipos de salida
 
@@ -37,6 +48,32 @@ export interface OperatorSummary {
 
 export interface CurrentOperator extends OperatorSummary {
   readonly permissions: readonly string[];
+  /** Mientras sea true, main solo atiende `auth.changePassword` y `auth.logout`. */
+  readonly mustChangePassword: boolean;
+}
+
+/** Lo que la pantalla de usuarios ve de cada usuario. Nunca incluye el hash ni la contraseña. */
+export interface UserSummary extends OperatorSummary {
+  readonly permissions: readonly string[];
+  readonly active: boolean;
+  readonly mobileAccess: boolean;
+  readonly mustChangePassword: boolean;
+  /** ISO en UTC si el usuario está bloqueado ahora mismo; si no, null. */
+  readonly lockedUntil: string | null;
+}
+
+export interface CashSession {
+  readonly id: string;
+  /** YYYY-MM-DD en America/Mexico_City. */
+  readonly businessDate: string;
+  readonly openedAt: string;
+  readonly openedByName: string;
+  readonly openingCents: number;
+}
+
+export interface CashStatus {
+  /** La caja abierta, o null si hay que abrirla. */
+  readonly session: CashSession | null;
 }
 
 export const DraftLine = z.object({
@@ -89,13 +126,36 @@ export const contract = {
   'setup.createLocal': channel<SetupStatus>()(z.object({
     storeName: z.string().trim().min(2).max(80),
     adminName: z.string().trim().min(2).max(40),
-    adminPin: Pin,
+    adminPassword: Password,
   })),
 
   'auth.operators': channel<OperatorSummary[]>()(Empty),
-  'auth.login': channel<CurrentOperator>()(z.object({ operatorId: Id, pin: Pin })),
+  'auth.login': channel<CurrentOperator>()(z.object({ operatorId: Id, password: LoginPassword })),
   'auth.current': channel<CurrentOperator | null>()(Empty),
   'auth.logout': channel<null>()(Empty),
+  'auth.changePassword': channel<CurrentOperator>()(z.object({ current: LoginPassword, next: Password })),
+
+  'cash.status': channel<CashStatus>()(Empty),
+  'cash.open': channel<CashStatus>()(z.object({ openingCents: Cents })),
+
+  'users.list': channel<UserSummary[]>()(Empty),
+  'users.create': channel<UserSummary>()(z.object({
+    name: UserName,
+    role: RoleSchema,
+    password: Password,
+    permissions: PermissionList.optional(),
+    mobileAccess: z.boolean().optional(),
+  })),
+  'users.update': channel<UserSummary>()(z.object({
+    id: Id,
+    name: UserName.optional(),
+    role: RoleSchema.optional(),
+    permissions: PermissionList.optional(),
+    mobileAccess: z.boolean().optional(),
+  })),
+  'users.setPassword': channel<UserSummary>()(z.object({ id: Id, password: Password })),
+  'users.setActive': channel<UserSummary>()(z.object({ id: Id, active: z.boolean() })),
+  'users.unlock': channel<UserSummary>()(z.object({ id: Id })),
 
   'draft.get': channel<Draft | null>()(Empty),
   'draft.save': channel<null>()(Draft),
@@ -127,6 +187,7 @@ export interface EventPayloads {
   'devices.changed': DevicesStatus;
   'updates.changed': UpdateState;
   'session.changed': CurrentOperator | null;
+  'cash.changed': CashStatus;
   /** Teclas que main no deja pasar a Chromium ni al menú de Windows y reenvía a la ventana. */
   'shortcut': { key: 'F5' | 'F10' };
 }
@@ -140,6 +201,7 @@ export type ErrorCode =
   | 'CREDENCIALES'
   | 'SIN_SESION'
   | 'SIN_PERMISO'
+  | 'DEBE_CAMBIAR_CONTRASENA'
   | 'NO_ENCONTRADO'
   | 'CONFLICTO'
   | 'BLOQUEADO'

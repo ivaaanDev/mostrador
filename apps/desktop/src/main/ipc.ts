@@ -1,20 +1,19 @@
 // Infraestructura IPC. Cada canal pasa por los mismos filtros, en este orden:
-//   origen confiable → solo-desarrollo → validación zod → sesión → permiso → handler → sobre de resultado.
+//   origen confiable → solo-desarrollo → validación zod → sesión → cambio de contraseña → permiso → handler → sobre.
+// La regla de sesión, cambio de contraseña y permiso vive en access.ts.
 // Por omisión todo canal exige sesión; los públicos lo declaran explícitamente.
 
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import type { z } from 'zod';
-import { can, type Permission } from '@pos/core';
+import type { Permission } from '@pos/core';
 import { contract, type Channel, type CurrentOperator, type ErrorCode, type IpcResult, type Output } from '@pos/contracts';
+import { checkAccess, type AccessSpec } from './access';
 import { PosError } from './errors';
 import type { Logger } from './log';
 
 type ParsedInput<C extends Channel> = z.output<(typeof contract)[C]['input']>;
 
-export interface HandlerSpec<C extends Channel> {
-  /** 'publico': no requiere sesión (pantallas de configuración e inicio de sesión). */
-  readonly auth?: 'publico' | 'sesion';
-  readonly permission?: Permission;
+export interface HandlerSpec<C extends Channel> extends AccessSpec {
   /** Solo en desarrollo (diagnóstico). En la app instalada responde SIN_PERMISO. */
   readonly devOnly?: boolean;
   readonly run: (input: ParsedInput<C>) => Output<C> | Promise<Output<C>>;
@@ -46,10 +45,10 @@ export function registerIpc(handlers: HandlerMap, deps: IpcDeps): void {
       if (!parsed.success) return fail('VALIDACION', parsed.error.issues[0]?.message ?? 'Datos inválidos.');
 
       const operator = deps.currentOperator();
-      if ((spec.auth ?? 'sesion') === 'sesion' && !operator) return fail('SIN_SESION', 'Inicia sesión para continuar.');
-      if (spec.permission && (!operator || !can(operator, spec.permission))) {
-        deps.onDenied(channel, spec.permission, operator);
-        return fail('SIN_PERMISO', 'Tu usuario no tiene permiso para hacer esto.');
+      const access = checkAccess(spec, operator);
+      if (!access.ok) {
+        if (access.denied) deps.onDenied(channel, access.denied, operator);
+        return fail(access.code, access.message);
       }
 
       try {

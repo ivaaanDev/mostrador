@@ -8,8 +8,9 @@ import type { Db } from '../db';
 import { operators, settings as settingsTable } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
-import { hashPin } from './pin';
+import { hashPassword } from './password';
 import type { Settings } from './settings';
+import { queueOperator } from './users';
 
 export function setupStatus(settings: Settings): SetupStatus {
   const mode = settings.get('mode');
@@ -22,19 +23,20 @@ export function setupStatus(settings: Settings): SetupStatus {
 
 export async function createLocalStore(
   deps: { db: Db; settings: Settings; audit: Audit },
-  input: { storeName: string; adminName: string; adminPin: string },
+  input: { storeName: string; adminName: string; adminPassword: string },
 ): Promise<SetupStatus> {
   if (setupStatus(deps.settings).configured) throw new PosError('CONFLICTO', 'Esta PC ya tiene una tienda configurada.');
 
-  const pinHash = await hashPin(input.adminPin); // fuera de la transacción: es asíncrono
+  const passwordHash = await hashPassword(input.adminPassword); // fuera de la transacción: es asíncrono
   const now = new Date().toISOString();
   const adminId = randomUUID();
 
   // Todo o nada: si algo falla, la PC queda sin configurar y se puede reintentar.
   deps.db.transaction((tx) => {
-    tx.insert(operators).values({
-      id: adminId, name: input.adminName, role: 'admin', pinHash, permissions: [], createdAt: now, updatedAt: now,
-    }).run();
+    const admin = tx.insert(operators).values({
+      id: adminId, name: input.adminName, role: 'admin', passwordHash, permissions: [], createdAt: now, updatedAt: now,
+    }).returning().get();
+    queueOperator(tx, admin);
     const rows: Array<[string, string]> = [
       ['store_id', randomUUID()],
       ['device_id', randomUUID()],

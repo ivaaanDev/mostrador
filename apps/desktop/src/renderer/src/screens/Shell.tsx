@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SHORTCUTS, can, shortcutLabel } from '@pos/core';
+import { SHORTCUTS, can, formatMXN, shortcutLabel } from '@pos/core';
 import type { CurrentOperator, DeviceState, UpdateState } from '@pos/contracts';
 import { Button, Kbd, StatusBar, StatusItem, StatusSpacer } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
@@ -9,12 +9,13 @@ import { useToast } from '../lib/toast';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
 import { Inventario } from './Inventario';
+import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'inventario' | 'caja' | 'diagnostico';
+type View = 'venta' | 'inventario' | 'caja' | 'usuarios' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
-  const { info, setup, devices, updates } = useAppState();
+  const { info, setup, devices, updates, cash } = useAppState();
   const toast = useToast();
   const [view, setView] = useState<View>('venta');
 
@@ -23,13 +24,17 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
     { id: 'inventario', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: true },
+    { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
   // Atajos de sección, como en los POS de mostrador. No actúan con una ventana emergente abierta.
   useShortcuts('global', {
     ventas: () => setView('venta'),
-    productos: () => { if (can(operator, 'inventario.ver')) setView('inventario'); },
+    productos: () => {
+      if (can(operator, 'inventario.ver')) setView('inventario');
+      else toast.show('Tu usuario no tiene permiso para entrar a Productos.', 'error');
+    },
     inventario: () => toast.show(`${g.inventario.label}: todavía no está disponible.`),
     ...(info.diagnostics ? { diagnostico: () => setView('diagnostico') } : {}),
   });
@@ -64,12 +69,15 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'venta' ? <Venta operator={operator} /> : null}
         {view === 'inventario' ? <Inventario operator={operator} /> : null}
         {view === 'caja' ? <Caja /> : null}
+        {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}
       </main>
 
       <StatusBar>
         <StatusItem tone="ok"><strong>{operator.name}</strong>{operator.role === 'admin' ? ' (administrador)' : ' (cajero)'}</StatusItem>
-        <StatusItem tone="neutral">Caja: <strong>sin abrir</strong></StatusItem>
+        <StatusItem tone={cash?.session ? 'ok' : 'warn'}>
+          Caja: <strong>{cash?.session ? `abierta con ${formatMXN(cash.session.openingCents)}` : 'sin abrir'}</strong>
+        </StatusItem>
         {devices.devices.map((d) => (
           <StatusItem key={d.kind} tone={deviceTone(d.state)}>{d.label}: <strong>{deviceLabel(d.state)}</strong></StatusItem>
         ))}

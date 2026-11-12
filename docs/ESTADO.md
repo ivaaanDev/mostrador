@@ -39,7 +39,19 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
 ## En curso
 
-- **B1 · Usuarios:** rama `feat/b1-usuarios`. Usuario y contraseña (scrypt) en lugar del PIN, «Comenzar nuevo turno» con efectivo inicial, alta, edición y baja de cajeros, catálogo de permisos y bloqueo por intentos. Plan aprobado; en desarrollo.
+- **B1 · Usuarios:** rama `feat/b1-usuarios`. Hecho:
+  - **Contraseña en lugar del PIN** (scrypt de `node:crypto`, `timingSafeEqual`, NFC) en inicio de sesión, configuración inicial y e2e. `pin.ts` pasó a `services/password.ts`; el hash conserva el formato, así que un PIN viejo sigue sirviendo como contraseña.
+  - **Migración `0001_wet_morgan_stark`:** `operators.pin_hash` → `password_hash` (renombrada, sin reconstruir la tabla); columnas `must_change_password`, `failed_attempts`, `locked_until`, `mobile_access`; tabla `cash_sessions` (`id` UUID, `business_date` en America/Mexico_City, `opening_cents`). Un `UPDATE` pone `must_change_password = 1` a los usuarios que ya existían: entran con su PIN y deben elegir una contraseña.
+  - **«Comenzar nuevo turno»** (`Login`), `AbrirCaja` («¿Efectivo inicial en caja?», en centavos enteros) y `CambiarContrasena`. Si ya hay caja abierta, entra directo. `draft.save` exige caja abierta. La barra de estado muestra la caja real.
+  - **Usuarios** (pestaña solo con `admin.usuarios`): alta, edición (rol, permisos, «Acceso desde el celular», que solo se guarda), contraseña, desactivar y activar (nunca se borra), desbloquear. Nombre único sin distinguir mayúsculas. La tienda no se queda sin admin activo (se revisa en la misma transacción); nadie se desactiva ni se cambia el rol a sí mismo. Cada cambio va a `outbox` sin hash ni contadores.
+  - **Catálogo de permisos nuevo** en `@pos/core` (21 claves). Inventario, bitácora y administración son «nunca» para cajeros. Buscar con F10 y ver existencia en el ticket no requieren `inventario.ver` (escrito en el catálogo y en `REGLAS-NEGOCIO.md`). Claves viejas (`caja.gasto`, `caja.retiro`, `caja.verReportes`) eliminadas; `sanitizeCashierPermissions` las descarta.
+  - **Bloqueo:** 5 intentos fallidos seguidos → 5 minutos, guardado en SQLite (sobrevive a reiniciar). El intento se cuenta antes de verificar, así una ráfaga en paralelo no logra más de 5 pruebas. Al vencer, el contador vuelve a 0 en el siguiente intento. El admin desbloquea.
+  - **Sesión sin caché:** `AuthService` guarda solo el id y relee de la base el rol, los permisos, si está activo y si debe cambiar la contraseña en cada llamada. Si lo desactivan, la sesión se cierra y la ventana se entera.
+  - **Cambio de contraseña obligatorio en main** (`access.ts`, `checkAccess`): con `must_change_password` solo se atienden `auth.changePassword` y `auth.logout` (y los canales públicos); el resto responde `DEBE_CAMBIAR_CONTRASENA`.
+  - **Escáner en la contraseña:** `isPasswordScan` en `@pos/core`. Es lectura solo con 8 caracteres o más, todos con intervalos dentro de `maxGapMs` y Enter. Una lectura no llama a main ni cuenta como intento; una contraseña de 6 tecleada rápido sí se envía.
+  - Ninguna contraseña ni hash llega a logs, respuestas IPC, `audit_log` ni `outbox` (hay prueba que busca el texto en las filas).
+  - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
+  - Falta: probar a mano con `npm run dev` y una base vieja con PIN; el CI de Windows; mezclar a `main`. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
 ## Siguiente
 
@@ -68,10 +80,11 @@ B2 · Catálogo.
 
 ## Problemas conocidos
 
-- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`.
+- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`. En B1 sigue fallando igual con `xvfb-run -a` (no se volvió a correr en `main`); como las pruebas son en serie, las que vienen después no se ejecutan, así que en B1 se corrieron con `--grep-invert "si la ventana se cae"`: las otras 15 pasan.
 - La e2e «si la ventana se cae, se recupera…» falla en Fedora como usuario normal (con o sin `xvfb-run`) y pasa en el CI de Windows. Sospecha: sandbox de Chromium. Revisar en otra tarea.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló en el CI de Windows (`Sabritas7501`) y no se reproduce en Fedora, ni con la CPU saturada. Causa: el sistema se trababa más de `maxGapMs` a media lectura y el detector la partía en dos. Mitigado en A3 (detector tolera tropiezos de hasta 300 ms y encadena las fotos); otra e2e provoca el tropiezo a propósito. Con la CPU saturada aún falló 1 de 30 por una pausa mayor que 300 ms. Vigilar el CI.
-- El PIN del inicio de sesión (`PinPad`) perdía dígitos si llegaban en ráfaga o antes de pintar (el listener se enganchaba con `useEffect`). Corregido: referencia al instante y `useLayoutEffect`. El enrutador del escáner ya no interviene en contraseñas, `data-scan="off"` ni `PinPad`; se quitó el aviso «Se leyó un código de barras» de Login, así que un código escaneado en esa pantalla se teclea como PIN.
+- Obsoleto desde B1: el inicio de sesión ya no usa `PinPad`. El enrutador del escáner sigue sin intervenir en contraseñas ni en `data-scan="off"`; en Login, `isPasswordScan` decide si lo escrito fue un lector.
+- Un turno nuevo no cierra la caja anterior: `cash_sessions` solo se abre en B1. El corte que la cierra es de D1; mientras tanto la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app.
 - La pausa mayor que 300 ms a media lectura (`maxStallMs`) sigue sin tolerarse a propósito.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.

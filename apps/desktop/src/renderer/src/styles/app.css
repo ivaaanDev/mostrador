@@ -101,3 +101,26 @@ body { overflow: hidden; }
 }
 .toast[data-visible] { opacity: 1; transform: translate(-50%, 0); }
 .toast[data-tone='error'] { background: var(--pos-danger); }
+
+/* ------------------------------------------------------------ inicio de turno y usuarios */
+
+.login-form { display: grid; gap: var(--pos-space-3); width: 100%; text-align: left; }
+.login-form .pos-button { justify-self: stretch; }
+.notice { margin: 0; padding: var(--pos-space-2) var(--pos-space-3); border-radius: var(--pos-radius-s); background: var(--pos-warn-soft); color: var(--pos-ink); font-weight: 650; }
+
+.users { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--pos-space-2); }
+.user-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pos-space-3);
+  padding: var(--pos-space-3) var(--pos-space-4); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); background: var(--pos-surface);
+}
+.user-row[data-inactive] { background: var(--pos-surface-2); color: var(--pos-ink-2); }
+.user-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pos-space-2); }
+.badge { padding: 2px var(--pos-space-2); border-radius: var(--pos-radius-s); background: var(--pos-primary-soft); font-size: var(--pos-text-sm); font-weight: 650; }
+.badge[data-tone='warn'] { background: var(--pos-warn-soft); }
+.badge[data-tone='error'] { background: var(--pos-danger-soft); color: var(--pos-danger); }
+
+.user-form { display: grid; gap: var(--pos-space-3); min-width: min(520px, 80vw); }
+.perm-groups { display: grid; gap: var(--pos-space-3); margin: 0; padding: 0; border: 0; }
+.perm-group { display: grid; gap: var(--pos-space-1); }
+.check { display: flex; align-items: center; gap: var(--pos-space-2); cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--pos-primary); }

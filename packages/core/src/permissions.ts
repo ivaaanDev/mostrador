@@ -1,5 +1,8 @@
 // Catálogo de permisos. El admin puede todo. A cada cajero se le activan permisos uno por uno,
 // excepto los marcados 'nunca': esos no se pueden otorgar a un cajero aunque alguien edite la base.
+//
+// Es la única fuente. `has_permission()` en SQL (semana E) debe coincidir con este catálogo
+// y habrá una prueba que lo verifica.
 
 export type Role = 'admin' | 'cajero';
 
@@ -7,7 +10,7 @@ type CashierRule = 'siempre' | 'configurable' | 'nunca';
 
 interface PermissionDef {
   readonly label: string;
-  readonly group: 'Venta' | 'Caja' | 'Inventario' | 'Administración';
+  readonly group: 'Venta' | 'Caja' | 'Reportes' | 'Inventario' | 'Administración';
   readonly cajero: CashierRule;
   readonly defaultForCashier?: boolean;
 }
@@ -15,22 +18,31 @@ interface PermissionDef {
 export const PERMISSIONS = {
   'venta.cobrar': { label: 'Vender y cobrar', group: 'Venta', cajero: 'siempre' },
   'venta.mayoreo': { label: 'Cobrar con precio de mayoreo', group: 'Venta', cajero: 'configurable', defaultForCashier: true },
+  'venta.borrarRenglon': { label: 'Borrar renglones del ticket', group: 'Venta', cajero: 'configurable', defaultForCashier: true },
+  'venta.eliminarTicket': { label: 'Eliminar un ticket completo sin cobrar', group: 'Venta', cajero: 'configurable' },
+  'venta.articuloComun': { label: 'Vender un artículo común con precio a mano', group: 'Venta', cajero: 'configurable' },
   'venta.descuento': { label: 'Aplicar descuentos', group: 'Venta', cajero: 'configurable' },
-  'venta.articuloComun': { label: 'Vender un artículo no registrado con precio manual', group: 'Venta', cajero: 'configurable' },
+  'venta.verDelDia': { label: 'Consultar las ventas del día y reimprimir tickets', group: 'Venta', cajero: 'configurable', defaultForCashier: true },
   'venta.cancelar': { label: 'Cancelar una venta ya cobrada', group: 'Venta', cajero: 'configurable' },
-  'venta.devolucion': { label: 'Hacer devoluciones', group: 'Venta', cajero: 'configurable' },
+  'venta.devolucion': { label: 'Devolver artículos', group: 'Venta', cajero: 'configurable' },
 
-  'caja.gasto': { label: 'Pagar gastos y proveedores con dinero de la caja', group: 'Caja', cajero: 'configurable' },
-  'caja.retiro': { label: 'Hacer retiros de efectivo', group: 'Caja', cajero: 'configurable' },
-  'caja.corte': { label: 'Hacer el corte de caja', group: 'Caja', cajero: 'configurable', defaultForCashier: true },
-  'caja.verReportes': { label: 'Ver reportes de ventas', group: 'Caja', cajero: 'configurable' },
+  'caja.abrir': { label: 'Abrir la caja con el efectivo inicial', group: 'Caja', cajero: 'siempre' },
+  'caja.entrada': { label: 'Registrar entradas de efectivo', group: 'Caja', cajero: 'configurable', defaultForCashier: true },
+  'caja.salida': { label: 'Registrar salidas de efectivo', group: 'Caja', cajero: 'configurable' },
+  'caja.corte': { label: 'Hacer y cerrar el corte de caja', group: 'Caja', cajero: 'configurable', defaultForCashier: true },
 
-  'inventario.ver': { label: 'Consultar existencias', group: 'Inventario', cajero: 'configurable', defaultForCashier: true },
-  'inventario.editar': { label: 'Modificar productos, precios y existencias', group: 'Inventario', cajero: 'nunca' },
-  'inventario.importar': { label: 'Importar catálogo desde Excel', group: 'Inventario', cajero: 'nunca' },
+  'reportes.ver': { label: 'Ver reportes de ventas y ganancia', group: 'Reportes', cajero: 'configurable' },
+  'reportes.bitacora': { label: 'Ver la bitácora de tickets (escaneado y no cobrado)', group: 'Reportes', cajero: 'nunca' },
+
+  // Regla de negocio: buscar con F10 y ver la existencia en el ticket NO requieren `inventario.ver`.
+  // Este permiso y los demás de inventario solo gobiernan las pantallas de Productos e Inventario.
+  'inventario.ver': { label: 'Consultar productos y existencias en la pantalla de Productos', group: 'Inventario', cajero: 'nunca' },
+  'inventario.editar': { label: 'Dar de alta y editar productos y precios', group: 'Inventario', cajero: 'nunca' },
+  'inventario.ajustar': { label: 'Agregar a inventario y hacer ajustes', group: 'Inventario', cajero: 'nunca' },
+  'inventario.importar': { label: 'Importar el catálogo desde Excel', group: 'Inventario', cajero: 'nunca' },
 
   'admin.usuarios': { label: 'Crear y editar usuarios y permisos', group: 'Administración', cajero: 'nunca' },
-  'admin.configuracion': { label: 'Cambiar la configuración del sistema', group: 'Administración', cajero: 'nunca' },
+  'admin.configuracion': { label: 'Cambiar la configuración y los respaldos', group: 'Administración', cajero: 'nunca' },
 } as const satisfies Record<string, PermissionDef>;
 
 export type Permission = keyof typeof PERMISSIONS;

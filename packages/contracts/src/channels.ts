@@ -9,6 +9,15 @@ export const CHANNELS = [
   'auth.login',
   'auth.current',
   'auth.logout',
+  'auth.changePassword',
+  'cash.status',
+  'cash.open',
+  'users.list',
+  'users.create',
+  'users.update',
+  'users.setPassword',
+  'users.setActive',
+  'users.unlock',
   'draft.get',
   'draft.save',
   'draft.clear',
@@ -24,7 +33,7 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'shortcut'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'shortcut'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

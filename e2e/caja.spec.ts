@@ -41,6 +41,24 @@ const osKey = async (keyCode: string, modifiers: string[] = []) => {
   }, { keyCode, modifiers });
 };
 
+const ADMIN_PASSWORD = 'clave-admin-1';
+
+/** Elige al usuario si hay varios y escribe su contraseña, como una persona (despacio, con Enter). */
+const typePassword = async (password: string) => {
+  await page.keyboard.type(password, { delay: 60 });
+  await page.keyboard.press('Enter');
+};
+const pickUser = async (name: RegExp) => {
+  await page.getByRole('button', { name }).click();
+};
+
+/** Llama a un canal desde la ventana y devuelve el sobre de resultado tal cual, sin lanzar. */
+const invoke = (channel: string, input?: unknown) =>
+  page.evaluate(
+    ([c, i]) => (window as unknown as { pos: { invoke: (ch: string, inp?: unknown) => Promise<unknown> } }).pos.invoke(c as string, i),
+    [channel, input] as const,
+  );
+
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
@@ -53,31 +71,53 @@ test.afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('configura la tienda e inicia sesión con PIN', async () => {
+test('configura la tienda con contraseña, inicia el turno y abre la caja con el efectivo inicial', async () => {
   await expect(page.getByRole('heading', { name: 'Configurar esta caja' })).toBeVisible();
   await page.getByLabel('Nombre de la tienda').fill('Abarrotes de prueba');
   await page.getByLabel('Nombre del administrador').fill('Doña Mary');
-  await page.getByLabel('PIN del administrador').fill('2580');
-  await page.getByLabel('Repite el PIN').fill('2580');
+  await page.getByLabel('Contraseña del administrador').fill(ADMIN_PASSWORD);
+  await page.getByLabel('Repite la contraseña').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Crear tienda' }).click();
 
-  await expect(page.getByText('Hola, Doña Mary. Escribe tu PIN.')).toBeVisible();
-  await page.keyboard.type('1111', { delay: 80 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toContainText('PIN incorrecto');
+  await expect(page.getByRole('heading', { name: 'Comenzar nuevo turno' })).toBeVisible();
+  await expect(page.getByText('Hola, Doña Mary. Escribe tu contraseña.')).toBeVisible();
+  await typePassword('incorrecta-1');
+  await expect(page.getByRole('alert')).toContainText('Contraseña incorrecta. Te quedan 4 intentos.');
 
-  await page.keyboard.type('2580', { delay: 80 });
-  await page.keyboard.press('Enter');
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+  await page.getByLabel('Efectivo inicial').fill('500.50');
+  await page.getByRole('button', { name: 'Abrir caja' }).click();
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+
+  // Se guardó en centavos enteros.
+  expect(await invoke('cash.status')).toMatchObject({ ok: true, data: { session: { openingCents: 50050, openedByName: 'Doña Mary' } } });
 });
 
-test('PIN en ráfaga: cuatro dígitos a 4 ms y Enter inician sesión normalmente', async () => {
+test('un código de barras en la contraseña no cuenta como intento; una contraseña corta tecleada rápido sí se envía', async () => {
   await page.getByRole('button', { name: 'Cambiar usuario' }).click();
-  await expect(page.getByText('Hola, Doña Mary. Escribe tu PIN.')).toBeVisible();
-  await page.keyboard.type('2580', { delay: 4 });
+  await expect(page.getByText('Hola, Doña Mary. Escribe tu contraseña.')).toBeVisible();
+
+  // Lector: 13 dígitos a 4 ms y Enter. No llega a main: el campo se limpia y avisa.
+  await page.keyboard.type('7501055300846', { delay: 4 });
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'código de barras' })).toBeVisible();
+  await expect(page.getByLabel('Contraseña')).toHaveValue('');
   await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Si el escaneo hubiera contado, aquí quedarían 3 intentos y no 4.
+  await typePassword('mala-clave-1');
+  await expect(page.getByRole('alert')).toContainText('Te quedan 4 intentos.');
+
+  // Seis caracteres tecleados muy rápido son una contraseña, no un lector: sí se envía.
+  await page.keyboard.type('abc123', { delay: 4 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Te quedan 3 intentos.');
+
+  // Con caja ya abierta, entra directo: no vuelve a preguntar el efectivo inicial.
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toHaveCount(0);
 });
 
 test('la ventana no tiene Node y solo habla por canales permitidos', async () => {
@@ -87,7 +127,7 @@ test('la ventana no tiene Node y solo habla por canales permitidos', async () =>
       process?: unknown;
       pos: { invoke: (channel: string, input?: unknown) => Promise<unknown> };
     };
-    const invalid = await w.pos.invoke('auth.login', { operatorId: 'no-es-uuid', pin: '1' });
+    const invalid = await w.pos.invoke('auth.login', { operatorId: 'no-es-uuid', password: '1' });
     let blocked = false;
     try {
       await w.pos.invoke('fs.readFile');
@@ -205,7 +245,7 @@ test('si la ventana se cae, se recupera con la sesión y la venta en curso', asy
   });
   await expect.poll(bodyText, { timeout: 20_000 }).toContain('La pantalla se cerró y se recuperó sola');
   const text = await bodyText();
-  expect(text).toContain('Venta actual'); // sesión intacta: no pidió PIN
+  expect(text).toContain('Venta actual'); // sesión intacta: no pidió contraseña
   expect(text).toContain('7501055300846'); // venta en curso intacta
 });
 
@@ -213,8 +253,75 @@ test('la sesión y la venta siguen después de cerrar y abrir la app', async () 
   await app.close();
   await launch();
   // Al reiniciar la app la sesión se cierra (vive en memoria), pero la venta en curso queda guardada.
-  await expect(page.getByText('Hola, Doña Mary. Escribe tu PIN.')).toBeVisible();
-  await page.keyboard.type('2580', { delay: 80 });
-  await page.keyboard.press('Enter');
+  await expect(page.getByText('Hola, Doña Mary. Escribe tu contraseña.')).toBeVisible();
+  await typePassword(ADMIN_PASSWORD);
+  // La caja abierta también quedó guardada: entra directo a la venta.
   await expect(page.locator('.line .code')).toHaveText(['7501055300846']);
+});
+
+test('el admin da de alta a un cajero; este entra directo (la caja ya está abierta) y debe elegir su contraseña', async () => {
+  await page.getByRole('button', { name: /Usuarios/ }).click();
+  await page.getByRole('button', { name: 'Nuevo usuario' }).click();
+  await page.getByLabel('Nombre', { exact: true }).fill('Rosa');
+  await page.getByLabel('Contraseña temporal').fill('temporal-1');
+  await page.getByLabel('Acceso desde el celular').check();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('list', { name: 'Usuarios' }).getByText('Rosa')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Usuarios' }).locator('li', { hasText: 'Rosa' })).toContainText('Celular');
+
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('temporal-1');
+  await expect(page.getByRole('heading', { name: 'Elige tu contraseña nueva' })).toBeVisible();
+
+  // main rechaza todo lo demás mientras la contraseña sea temporal, aunque la ventana lo pida.
+  expect(await invoke('draft.get')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
+  expect(await invoke('cash.status')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
+  expect(await invoke('users.list')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
+
+  await page.getByLabel('Contraseña actual').fill('temporal-1');
+  await page.getByLabel('Contraseña nueva', { exact: true }).fill('clave-rosa-1');
+  await page.getByLabel('Repite la contraseña nueva').fill('clave-rosa-1');
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toHaveCount(0);
+});
+
+test('un cajero sin permiso de inventario no entra a F3, y main le niega los usuarios', async () => {
+  await expect(page.getByRole('button', { name: /Productos/ })).toHaveCount(0);
+  await page.keyboard.press('F3');
+  await expect(page.locator('.toast[data-visible]')).toContainText('no tiene permiso para entrar a Productos');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Usuarios/ })).toHaveCount(0);
+
+  expect(await invoke('users.list')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('users.create', { name: 'Otro', role: 'admin', password: 'clave-larga-1' })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+});
+
+test('cinco contraseñas incorrectas bloquean al cajero; la correcta tampoco entra, y el admin lo desbloquea', async () => {
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  for (let i = 1; i <= 4; i++) {
+    await typePassword(`incorrecta-${i}`);
+    await expect(page.getByRole('alert')).toContainText(`Te quedan ${5 - i} ${5 - i === 1 ? 'intento' : 'intentos'}.`);
+  }
+  await typePassword('incorrecta-5');
+  await expect(page.getByRole('alert')).toContainText('bloqueado por 5 minutos');
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('alert')).toContainText('Usuario bloqueado');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Cambiar de usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /Usuarios/ }).click();
+  const rosa = page.getByRole('list', { name: 'Usuarios' }).locator('li', { hasText: 'Rosa' });
+  await expect(rosa).toContainText('Bloqueado hasta');
+  await rosa.getByRole('button', { name: 'Desbloquear' }).click();
+  await expect(rosa).not.toContainText('Bloqueado hasta');
+
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });

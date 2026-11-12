@@ -11,9 +11,11 @@ import { Updater } from '../updater';
 import { createAudit, type Audit } from './audit';
 import { AuthService } from './auth';
 import { BackupService } from './backup';
+import { CashService } from './cash';
 import { DraftService } from './draft';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
+import { UsersService } from './users';
 
 export type Emit = <E extends EventName>(event: E, payload: EventPayload<E>) => void;
 
@@ -22,13 +24,15 @@ export interface AppServices {
   readonly settings: Settings;
   readonly audit: Audit;
   readonly auth: AuthService;
+  readonly users: UsersService;
+  readonly cash: CashService;
   readonly draft: DraftService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
   readonly flags: { recoveredFromCrash: boolean };
   setupStatus(): SetupStatus;
-  createLocalStore(input: { storeName: string; adminName: string; adminPin: string }): Promise<SetupStatus>;
+  createLocalStore(input: { storeName: string; adminName: string; adminPassword: string }): Promise<SetupStatus>;
   /** ¿El usuario con sesión puede hacer esto? */
   can(permission: Permission): boolean;
   /** Registra el intento en la bitácora y devuelve el error para lanzarlo. */
@@ -45,6 +49,8 @@ export function createServices(deps: {
   const settings = createSettings(deps.db);
   const audit = createAudit(deps.db);
   const auth = new AuthService(deps.db, audit, (op) => deps.emit('session.changed', op));
+  const users = new UsersService(deps.db, audit, auth);
+  const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
   const draft = new DraftService(deps.db);
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !draft.hasItems());
@@ -55,6 +61,8 @@ export function createServices(deps: {
     settings,
     audit,
     auth,
+    users,
+    cash,
     draft,
     devices,
     updater,
