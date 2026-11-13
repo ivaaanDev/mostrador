@@ -266,6 +266,56 @@ test('un código repetido se rechaza con el nombre del otro producto', async () 
   await page.getByRole('button', { name: 'Cancelar' }).click();
 });
 
+test('un código tecleado a mano, lento y con Enter, entra a la lista del producto', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Tecleado a mano');
+  await page.getByLabel('Precio', { exact: true }).fill('12');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.click();
+  await page.keyboard.type('7501000999001', { delay: 120 });
+  await page.keyboard.press('Enter');
+  const lista = page.getByRole('list', { name: 'Códigos del producto' });
+  await expect(lista).toContainText('7501000999001');
+  await expect(codigo).toHaveValue('');
+  // Enter en el campo agrega el código; no guarda el producto ni cierra el diálogo.
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+  expect(await invoke('products.byBarcode', { code: '7501000999001' })).toMatchObject({ ok: true, data: { description: 'Tecleado a mano' } });
+});
+
+test('al escanear en Productos el código de un producto desactivado se abre su ficha, no el alta', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Galletas Marías');
+  await page.getByLabel('Precio', { exact: true }).fill('18');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.fill('7501000111222');
+  await codigo.press('Enter');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+
+  await page.getByRole('row', { name: /Galletas Marías/ }).getByRole('button', { name: 'Desactivar' }).click();
+  await page.getByRole('button', { name: 'Desactivar', exact: true }).last().click();
+  await expect(page.getByRole('row', { name: /Galletas Marías/ })).toContainText('Desactivado');
+  await expect(page.getByRole('heading', { name: 'Desactivar producto' })).toHaveCount(0);
+
+  // Con la ventana cerrada y el foco fuera de un campo, la lectura abre la ficha del producto.
+  await page.locator('h1').click();
+  await scan('7501000111222');
+  await expect(page.getByRole('heading', { name: 'Editar producto' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+  await expect(page.getByLabel('Descripción')).toHaveValue('Galletas Marías');
+  await expect(page.getByRole('checkbox', { name: /Activo/ })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+
+  // Un código que no existe en ningún producto sí abre el alta, con ese código ya en la lista.
+  await page.locator('h1').click();
+  await scan('7509999000001');
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7509999000001');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+});
+
 test('una segunda instancia no abre otra ventana', async () => {
   const electronPath = app.process().spawnfile;
   const second = spawn(electronPath, [...EXTRA_ARGS, APP_DIR], {
