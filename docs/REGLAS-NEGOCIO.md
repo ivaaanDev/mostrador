@@ -22,7 +22,10 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Existencia:** se calcula de los movimientos (inventario inicial, entrada, ajuste, venta, cancelación, devolución); un movimiento no se edita ni se borra. En Productos se ve, pero se ajusta desde Inventario.
 - **Gastos desde la caja:** el cajero autorizado puede pagar desde la caja (al de la Coca, a la de las gorditas).
 - **Retiros parciales:** existen.
-- **Mayoreo:** se elige el tipo de venta y el precio cambia solo. No depende de la cantidad.
+- **Mayoreo:** es por producto, no por ticket: F11 alterna el precio de mayoreo en el renglón seleccionado. Si el producto no tiene precio de mayoreo, se avisa. La cantidad mínima está pendiente de la clienta.
+- **Se vende sin existencia:** con existencia 0 o negativa se vende igual; el ticket la marca en rojo y no bloquea.
+- **Corte:** lo cierra la admin o el cajero.
+- **«+» en el ticket:** con el buscador vacío suma 1 al renglón seleccionado.
 - **Productos sin código:** existen y se buscan por nombre en caja.
 - **Granel:** hay una sola báscula, en salchichonería. Quien despacha anota los gramos y en caja se teclean. No es parte del sistema, pero se le puede sugerir algo al cliente (ver abajo).
 - **Una orden con varias personas:** a veces se cobra a varias personas en una sola orden. Es válido y no se cuestiona.
@@ -35,9 +38,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 
 1. **Sistema actual:** ¿qué usan hoy (eleventa, SICAR, cuaderno)? ¿Exporta a Excel? Pedir un archivo de muestra.
 2. **Productos:** ¿cuántos manejan, aproximadamente?
-3. **Mayoreo:**
-   - ¿Aplica a toda la venta o se elige por producto (como F11 en eleventa)?
-   - ¿Todos los productos tienen precio de mayoreo?
+3. **Mayoreo:** ¿tiene cantidad mínima? (Ya se sabe que es por producto.)
 4. **Gastos:**
    - ¿Llevan tope por cajero?
    - ¿Usan categorías (proveedor, comida, servicios)?
@@ -45,7 +46,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 5. **Devoluciones:** ¿se regresa efectivo o se cambia por otro producto? ¿Quién autoriza?
 6. **Turnos y corte:**
    - ¿Qué horarios tienen?
-   - ¿Quién hace el corte?
+   - ~~¿Quién hace el corte?~~ Respondida: la admin o el cajero.
    - ¿El fondo de caja es fijo?
 7. **Monitoreo:**
    - ¿Qué quiere ver primero el dueño?

@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `5a12f4c feat/b1 usuarios (#4)`
-**Semana del plan:** B (9 al 13 de noviembre): usuarios y catálogo. La semana A está terminada.
+**Último commit en main:** `39b44aa feat/b3 importador (#6)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. En curso: C1 (rama `feat/c1-ticket`).
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -53,7 +53,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
   - Falta: probar a mano con `npm run dev` y una base vieja con PIN. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
-- **B2 · Catálogo:** rama `feat/b2-catalogo`. Hecho:
+- **B2 · Catálogo:** mezclada (#5). Hecho:
   - **Migración `0002_catalogo`** (sin reconstruir tablas): `departments` (`name_key` único sin acentos), `products`, `product_barcodes` (código texto, único en la tienda), `stock_movements` y los índices. Siembra de los 10 departamentos con UUID fijos (sin `outbox`). Dos triggers dejan `stock_movements` solo para agregar (no están en el snapshot de Drizzle; ver `TRAMPAS.md`). `CHECK` en SQL para precio, costo, mayoreo y mínimo ≥ 0.
   - **`normalizeText`** en `@pos/core` (minúsculas y sin acentos) para `search_text` y `name_key`.
   - **`CatalogService`** (`services/catalog.ts`): búsqueda por prefijo (rango sobre el índice), con `%` en cualquier parte, código exacto primero, máximo 50, sin costo en los resultados; `byBarcode` (solo activos, o también inactivos en Productos); alta, edición y activar o desactivar con `outbox` en la misma transacción; avisos de «sin costo» y «precio menor al costo»; código repetido con el nombre del otro producto; departamentos (alta, renombrar, activar; «Sin departamento» no se desactiva).
@@ -62,9 +62,9 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pantalla Productos (F3)** (`screens/Productos.tsx`, reemplaza al esqueleto `Inventario.tsx`): lista con búsqueda, alta, edición, códigos con chips, activar y desactivar, y diálogo de departamentos. El escáner, con la ventana cerrada, abre la ficha (aunque esté desactivado) o el alta con ese código; con la ventana abierta agrega el código a la lista. La lista muestra el departamento (`departmentId` va en `ProductSummary`, sin costo; el nombre sale de `departments.list`).
   - Pruebas: normalización; catálogo (siembra, búsqueda, `%`, acentos, código, límite de 50, duplicados, avisos, `outbox`, `byBarcode` con inactivos, migración 0002 sobre una base de B1); existencias (`stock_qty` = suma de movimientos, triggers en `sqlite_master`, solo se agrega); permisos del cajero; rendimiento con 5,000 productos (mediana < 50 ms y `EXPLAIN QUERY PLAN` con el índice de `search_text`). E2e: las dos del escáner en inventario pasaron a Productos (campo «Descripción»), alta con dos códigos y búsqueda por «cafe», «%molido» y cada código, código repetido, código tecleado a mano (lento, con Enter), escáner sobre un producto desactivado (abre la ficha, no el alta) y el cajero sin F3 ni canales de edición.
   - Main no deja cambiar la unidad (pieza o granel) si `stock_qty` ≠ 0 (`CatalogService.update`, con prueba).
-  - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos); el CI de Windows; mezclar a `main`.
+  - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos).
 
-- **B3 · Importador del CSV:** rama `feat/b3-importador`. Hecho:
+- **B3 · Importador del CSV:** mezclada (#6). Hecho:
   - **Funciones puras en `@pos/core`** (`import/`): lectura Latin-1, TSV con número de renglón, precios con `$` y comas a centavos, existencia con decimales (granel a gramos), `normalizeText` reutilizado. Columnas fijas de Abarrotes PDV; si faltan, el error lista cuáles. Excel binario o `.xlsx` (firmas `D0 CF 11 E0` y `PK`): «Este archivo es de Excel…». `NO_DEPARTMENT_ID` pasó a core (el catálogo lo reexporta).
   - **Departamentos:** los 9 por `name_key` más alias (`jugos y refresco`, `suavisantes`); «3», «0», eliminados, vacíos y desconocidos → «Sin departamento». Prueba de cada nombre y prueba en main de que los UUID de core son los de la migración.
   - **Códigos como texto;** notación científica → aviso, el producto sí se importa. Costo vacío o 0 → «sin costo». Precio 0, precio menor al costo y existencia negativa son avisos.
@@ -74,11 +74,11 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pantalla Productos:** botón «Importar» (solo con el permiso), vista previa con conteos, señales de granel, errores y avisos (máximo 200, con el total) y botón «Importar».
   - Pruebas: 24 en core (parser, números, departamentos, unidad, muestra de 22 renglones en Latin-1), 18 del servicio (vista previa sin escribir, aplicar, reimportar dos veces, tres casos de existencia, rollback total, hash, Excel, columnas) y 1 e2e nueva (más el cajero sin permiso).
   - Con `inv.xls` real (solo local): 3,317 renglones, 58 saltados, 3,259 productos; reimportar deja 0 cambios y 0 movimientos nuevos.
-  - Falta: probar a mano con `npm run dev` y el diálogo nativo en Windows; el CI de Windows; mezclar a `main`.
+  - Falta: probar a mano con `npm run dev` y el diálogo nativo en Windows.
 
 ## Siguiente
 
-Semana C (venta y cobro): C1, según `docs/PLAN.md`.
+C1 · Ticket con su bitácora (en curso), después C3 · Cobro y la pantalla de C2, según `docs/PLAN.md`.
 
 ### Pendientes para E1
 
@@ -99,12 +99,14 @@ Semana C (venta y cobro): C1, según `docs/PLAN.md`.
 
 ## Pendientes de la clienta
 
-- Respaldo de la base de Abarrotes PDV
-- Modelos de escáner, impresora y cajón
-- Usuarios y sus permisos
-- Reglas pendientes: mayoreo, redondeo, fondo de caja, turnos, tope de salidas, aviso de bitácora
+- Modelo de impresora y de escáner (el cajón es manual, de palanca)
+- Cómo resta cantidad en el ticket (la C1 usa «−» mientras tanto)
+- Si el mayoreo tiene cantidad mínima (no está implementada)
+- Fondo de caja y turnos
 - Historial de ventas: migrar o no
+- Respaldo de la base de Abarrotes PDV
 - Laptop: Lenovo IdeaPad Slim 3 15AMN8 (Ryzen 5 7520U, 8 GB, 512 GB), en evaluación
+- Redondeo (lo necesita la C3), tope de salidas (la D1) y aviso de bitácora (la C2)
 
 ## Problemas conocidos
 
