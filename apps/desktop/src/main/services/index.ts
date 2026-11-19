@@ -14,6 +14,7 @@ import { BackupService } from './backup';
 import { CashService } from './cash';
 import { CatalogService } from './catalog';
 import { DraftService } from './draft';
+import { ImportService } from './import';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
 import { UsersService } from './users';
@@ -28,6 +29,7 @@ export interface AppServices {
   readonly users: UsersService;
   readonly cash: CashService;
   readonly catalog: CatalogService;
+  readonly inventoryImport: ImportService;
   readonly draft: DraftService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
@@ -54,6 +56,7 @@ export function createServices(deps: {
   const users = new UsersService(deps.db, audit, auth);
   const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
   const catalog = new CatalogService(deps.db, audit, auth);
+  const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
   const draft = new DraftService(deps.db);
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !draft.hasItems());
@@ -67,6 +70,7 @@ export function createServices(deps: {
     users,
     cash,
     catalog,
+    inventoryImport,
     draft,
     devices,
     updater,

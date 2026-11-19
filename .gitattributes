@@ -7,3 +7,5 @@
 *.ico binary
 *.woff2 binary
 *.xlsx binary
+# Muestras de importación: Latin-1 con CRLF, no se tocan.
+*.tsv binary

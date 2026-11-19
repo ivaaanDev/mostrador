@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
-import { normalizeBarcode, normalizeText } from '@pos/core';
+import { NO_DEPARTMENT_ID, normalizeBarcode, normalizeText } from '@pos/core';
 import type { CurrentOperator, Department, ProductDetail, ProductSaveResult, ProductSummary } from '@pos/contracts';
 import type { Db } from '../db';
 import { departments, outbox, productBarcodes, products } from '../db/schema';
@@ -18,8 +18,8 @@ import { PosError } from '../errors';
 import type { Audit } from './audit';
 import type { Tx } from './stock';
 
-/** «Sin departamento»: sembrado por la migración 0002. No se desactiva. */
-export const NO_DEPARTMENT_ID = '79eaec9c-0e3e-4b07-b3e3-b9820bdb2a88';
+// «Sin departamento» vive en @pos/core (lo usa también el importador); aquí se reexporta.
+export { NO_DEPARTMENT_ID };
 
 export const SEARCH_LIMIT = 50;
 export const WARN_NO_COST = 'Sin costo: no se podrá calcular la ganancia.';
@@ -112,72 +112,42 @@ export class CatalogService {
   create(input: ProductInput): ProductSaveResult {
     const actor = this.#actor();
     const at = new Date(this.now()).toISOString();
-    const codes = this.#cleanCodes(input.barcodes);
-
-    const product = this.db.transaction((tx) => {
-      this.#assertDepartmentUsable(tx, input.departmentId);
-      this.#assertCodesFree(tx, codes, null);
-      const created = tx.insert(products).values({
-        id: randomUUID(),
-        description: input.description.trim(),
-        searchText: normalizeText(input.description),
-        departmentId: input.departmentId,
-        unit: input.unit,
-        costCents: input.costCents,
-        priceCents: input.priceCents,
-        wholesalePriceCents: input.wholesalePriceCents,
-        minStock: input.minStock,
-        createdAt: at,
-        updatedAt: at,
-      }).returning().get();
-      for (const code of codes) tx.insert(productBarcodes).values({ id: randomUUID(), productId: created.id, code, createdAt: at }).run();
-      this.#queueProduct(tx, created, codes);
-      return this.#detail(tx, created);
-    });
+    const product = this.db.transaction((tx) => this.createIn(tx, input, at));
 
     this.audit({
       action: 'producto.creado', operatorId: actor.id, entity: 'products', entityId: product.id,
-      data: { descripcion: product.description, precio: product.priceCents, codigos: codes },
+      data: { descripcion: product.description, precio: product.priceCents, codigos: product.barcodes },
     });
     return { product, warnings: warningsFor(input) };
+  }
+
+  /** El alta sin abrir transacción ni auditar: para que el importador meta todo en una sola. */
+  createIn(tx: Tx, input: ProductInput, at: string): ProductDetail {
+    const codes = this.#cleanCodes(input.barcodes);
+    this.#assertDepartmentUsable(tx, input.departmentId);
+    this.#assertCodesFree(tx, codes, null);
+    const created = tx.insert(products).values({
+      id: randomUUID(),
+      description: input.description.trim(),
+      searchText: normalizeText(input.description),
+      departmentId: input.departmentId,
+      unit: input.unit,
+      costCents: input.costCents,
+      priceCents: input.priceCents,
+      wholesalePriceCents: input.wholesalePriceCents,
+      minStock: input.minStock,
+      createdAt: at,
+      updatedAt: at,
+    }).returning().get();
+    for (const code of codes) tx.insert(productBarcodes).values({ id: randomUUID(), productId: created.id, code, createdAt: at }).run();
+    this.#queueProduct(tx, created, codes);
+    return this.#detail(tx, created);
   }
 
   update(input: ProductInput & { id: string; active?: boolean | undefined }): ProductSaveResult {
     const actor = this.#actor();
     const at = new Date(this.now()).toISOString();
-    const codes = this.#cleanCodes(input.barcodes);
-
-    const { before, after } = this.db.transaction((tx) => {
-      const current = this.#find(tx, input.id);
-      if (input.unit !== current.unit && current.stockQty !== 0) {
-        throw new PosError('CONFLICTO', `«${current.description}» tiene existencia (${current.stockQty}). No se puede cambiar entre pieza y granel mientras la existencia no sea cero.`);
-      }
-      if (input.departmentId !== current.departmentId) this.#assertDepartmentUsable(tx, input.departmentId);
-      this.#assertCodesFree(tx, codes, current.id);
-
-      const updated = tx.update(products).set({
-        description: input.description.trim(),
-        searchText: normalizeText(input.description),
-        departmentId: input.departmentId,
-        unit: input.unit,
-        costCents: input.costCents,
-        priceCents: input.priceCents,
-        wholesalePriceCents: input.wholesalePriceCents,
-        minStock: input.minStock,
-        active: input.active ?? current.active,
-        updatedAt: at,
-      }).where(eq(products.id, current.id)).returning().get();
-
-      // Se reemplaza el juego de códigos: los que ya estaban se quedan, los quitados se borran.
-      const had = tx.select({ code: productBarcodes.code }).from(productBarcodes).where(eq(productBarcodes.productId, current.id)).all().map((r) => r.code);
-      const removed = had.filter((c) => !codes.includes(c));
-      if (removed.length) tx.delete(productBarcodes).where(and(eq(productBarcodes.productId, current.id), inArray(productBarcodes.code, removed))).run();
-      for (const code of codes.filter((c) => !had.includes(c))) {
-        tx.insert(productBarcodes).values({ id: randomUUID(), productId: current.id, code, createdAt: at }).run();
-      }
-      this.#queueProduct(tx, updated, codes);
-      return { before: current, after: this.#detail(tx, updated) };
-    });
+    const { before, after } = this.db.transaction((tx) => this.updateIn(tx, input, at));
 
     this.audit({
       action: 'producto.editado', operatorId: actor.id, entity: 'products', entityId: after.id,
@@ -187,6 +157,40 @@ export class CatalogService {
       },
     });
     return { product: after, warnings: warningsFor(input) };
+  }
+
+  /** La edición sin abrir transacción ni auditar: para que el importador meta todo en una sola. */
+  updateIn(tx: Tx, input: ProductInput & { id: string; active?: boolean | undefined }, at: string): { before: ProductRow; after: ProductDetail } {
+    const codes = this.#cleanCodes(input.barcodes);
+    const current = this.#find(tx, input.id);
+    if (input.unit !== current.unit && current.stockQty !== 0) {
+      throw new PosError('CONFLICTO', `«${current.description}» tiene existencia (${current.stockQty}). No se puede cambiar entre pieza y granel mientras la existencia no sea cero.`);
+    }
+    if (input.departmentId !== current.departmentId) this.#assertDepartmentUsable(tx, input.departmentId);
+    this.#assertCodesFree(tx, codes, current.id);
+
+    const updated = tx.update(products).set({
+      description: input.description.trim(),
+      searchText: normalizeText(input.description),
+      departmentId: input.departmentId,
+      unit: input.unit,
+      costCents: input.costCents,
+      priceCents: input.priceCents,
+      wholesalePriceCents: input.wholesalePriceCents,
+      minStock: input.minStock,
+      active: input.active ?? current.active,
+      updatedAt: at,
+    }).where(eq(products.id, current.id)).returning().get();
+
+    // Se reemplaza el juego de códigos: los que ya estaban se quedan, los quitados se borran.
+    const had = tx.select({ code: productBarcodes.code }).from(productBarcodes).where(eq(productBarcodes.productId, current.id)).all().map((r) => r.code);
+    const removed = had.filter((c) => !codes.includes(c));
+    if (removed.length) tx.delete(productBarcodes).where(and(eq(productBarcodes.productId, current.id), inArray(productBarcodes.code, removed))).run();
+    for (const code of codes.filter((c) => !had.includes(c))) {
+      tx.insert(productBarcodes).values({ id: randomUUID(), productId: current.id, code, createdAt: at }).run();
+    }
+    this.#queueProduct(tx, updated, codes);
+    return { before: current, after: this.#detail(tx, updated) };
   }
 
   setActive(id: string, active: boolean): ProductDetail {

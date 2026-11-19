@@ -64,9 +64,21 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - Main no deja cambiar la unidad (pieza o granel) si `stock_qty` ≠ 0 (`CatalogService.update`, con prueba).
   - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos); el CI de Windows; mezclar a `main`.
 
+- **B3 · Importador del CSV:** rama `feat/b3-importador`. Hecho:
+  - **Funciones puras en `@pos/core`** (`import/`): lectura Latin-1, TSV con número de renglón, precios con `$` y comas a centavos, existencia con decimales (granel a gramos), `normalizeText` reutilizado. Columnas fijas de Abarrotes PDV; si faltan, el error lista cuáles. Excel binario o `.xlsx` (firmas `D0 CF 11 E0` y `PK`): «Este archivo es de Excel…». `NO_DEPARTMENT_ID` pasó a core (el catálogo lo reexporta).
+  - **Departamentos:** los 9 por `name_key` más alias (`jugos y refresco`, `suavisantes`); «3», «0», eliminados, vacíos y desconocidos → «Sin departamento». Prueba de cada nombre y prueba en main de que los UUID de core son los de la migración.
+  - **Códigos como texto;** notación científica → aviso, el producto sí se importa. Costo vacío o 0 → «sin costo». Precio 0, precio menor al costo y existencia negativa son avisos.
+  - **Unidad inferida** (el archivo no la trae): decimales en la existencia o la palabra «granel» en el nombre (« kg», «kilo» y «/kg» se quitaron: atrapaban envases por pieza). La existencia y el mínimo de granel entran × 1000 (gramos). La vista previa cuenta cuántos salieron por cada señal. Ver `TRAMPAS.md`.
+  - **`ImportService`** (`services/import.ts`): una sola transacción con `CatalogService.createIn/updateIn` (refactor de B2 sin cambio de comportamiento) y `recordMovement`. La vista previa es la misma importación dentro de una transacción que se deshace. Empata por código, o por nombre + departamento; sin movimientos previos → `inventario_inicial`; con movimientos y existencia distinta → `ajuste` «Reimportación»; igual o celda vacía → nada. Reimportar el mismo archivo no crea movimientos. Un renglón con nombre repetido y sin código se salta.
+  - **Seguridad:** `import.pick` abre el diálogo nativo en main (`showOpenFile`, con foco devuelto) y devuelve un UUID; `preview` y `apply` solo reciben ese id. `preview` guarda el SHA-256 y `apply` lo compara. Los tres canales exigen `inventario.importar`. `POS_IMPORT_FILE` (solo con `POS_DATA_DIR`) salta el diálogo en las e2e.
+  - **Pantalla Productos:** botón «Importar» (solo con el permiso), vista previa con conteos, señales de granel, errores y avisos (máximo 200, con el total) y botón «Importar».
+  - Pruebas: 24 en core (parser, números, departamentos, unidad, muestra de 22 renglones en Latin-1), 18 del servicio (vista previa sin escribir, aplicar, reimportar dos veces, tres casos de existencia, rollback total, hash, Excel, columnas) y 1 e2e nueva (más el cajero sin permiso).
+  - Con `inv.xls` real (solo local): 3,317 renglones, 58 saltados, 3,259 productos; reimportar deja 0 cambios y 0 movimientos nuevos.
+  - Falta: probar a mano con `npm run dev` y el diálogo nativo en Windows; el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-B3 · Importador del CSV.
+Semana C (venta y cobro): C1, según `docs/PLAN.md`.
 
 ### Pendientes para E1
 

@@ -4,7 +4,7 @@
 import { app, type BrowserWindow } from 'electron';
 import type { HandlerMap } from './ipc';
 import type { AppServices } from './services';
-import { showMessage } from './dialogs';
+import { showMessage, showOpenFile } from './dialogs';
 import { PosError } from './errors';
 
 export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | null): HandlerMap {
@@ -65,6 +65,19 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'departments.create': { permission: 'inventario.editar', run: ({ name }) => s.catalog.createDepartment(name) },
     'departments.update': { permission: 'inventario.editar', run: ({ id, name }) => s.catalog.renameDepartment(id, name) },
     'departments.setActive': { permission: 'inventario.editar', run: ({ id, active }) => s.catalog.setDepartmentActive(id, active) },
+
+    'import.pick': {
+      permission: 'inventario.importar',
+      run: async () => {
+        const path = await showOpenFile(getWindow(), {
+          title: 'Elegir el inventario para importar',
+          filters: [{ name: 'Texto delimitado por tabulaciones', extensions: ['txt', 'tsv', 'csv', 'xls'] }, { name: 'Todos', extensions: ['*'] }],
+        });
+        return path ? s.inventoryImport.register(path) : null;
+      },
+    },
+    'import.preview': { permission: 'inventario.importar', run: ({ fileId }) => s.inventoryImport.preview(fileId) },
+    'import.apply': { permission: 'inventario.importar', run: ({ fileId }) => s.inventoryImport.apply(fileId) },
 
     'draft.get': { run: () => s.draft.get() },
     'draft.save': {

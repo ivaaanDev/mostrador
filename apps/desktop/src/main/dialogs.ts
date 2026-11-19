@@ -24,3 +24,20 @@ export async function showMessage(win: BrowserWindow | null, options: MessageBox
     restoreFocus(win);
   }
 }
+
+/**
+ * Diálogo nativo para elegir un archivo de texto. Devuelve la ruta, o null si se cancela. Regresa el foco siempre.
+ * En pruebas (con POS_DATA_DIR) POS_IMPORT_FILE salta el diálogo: Playwright no maneja los diálogos del sistema.
+ */
+export async function showOpenFile(win: BrowserWindow | null, options: { title: string; filters: Electron.FileFilter[] }): Promise<string | null> {
+  const forced = process.env['POS_IMPORT_FILE'];
+  if (forced && process.env['POS_DATA_DIR']) return forced;
+  try {
+    const picked = win
+      ? await dialog.showOpenDialog(win, { ...options, properties: ['openFile'] })
+      : await dialog.showOpenDialog({ ...options, properties: ['openFile'] });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  } finally {
+    if (win) restoreFocus(win);
+  }
+}

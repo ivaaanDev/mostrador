@@ -9,6 +9,8 @@ import { join, resolve } from 'node:path';
 
 const APP_DIR = resolve(__dirname, '../apps/desktop');
 // En contenedores Linux que corren como root, Chromium exige --no-sandbox. En Windows no aplica.
+// El diálogo nativo de «elegir archivo» no se maneja con Playwright: main lo salta con POS_IMPORT_FILE (solo con POS_DATA_DIR).
+const IMPORT_FIXTURE = resolve(__dirname, '../packages/core/test/fixtures/muestra-inventario.tsv');
 const EXTRA_ARGS = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : [];
 
 let dataDir: string;
@@ -18,7 +20,7 @@ let page: Page;
 const launch = async () => {
   app = await electron.launch({
     args: [...EXTRA_ARGS, APP_DIR],
-    env: { ...process.env, POS_DATA_DIR: dataDir, POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '' },
+    env: { ...process.env, POS_DATA_DIR: dataDir, POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '', POS_IMPORT_FILE: IMPORT_FIXTURE },
   });
   page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -316,6 +318,33 @@ test('al escanear en Productos el código de un producto desactivado se abre su 
   await page.getByRole('button', { name: 'Cancelar' }).click();
 });
 
+test('el admin importa el CSV de muestra: ve la vista previa, aplica y encuentra un producto importado', async () => {
+  await page.getByRole('button', { name: 'Importar', exact: true }).click();
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo.getByRole('heading', { name: 'Importar productos' })).toBeVisible();
+  await expect(dialogo.getByRole('list', { name: 'Resumen de la importación' })).toContainText('22 renglones en el archivo; 19 listos.');
+  await expect(dialogo).toContainText('3 errores');
+  await expect(dialogo.getByRole('table', { name: 'Errores y avisos' })).toContainText('Falta la descripción.');
+
+  await dialogo.getByRole('button', { name: 'Importar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Importar productos' })).toHaveCount(0);
+  await expect(page.locator('.toast[data-visible]')).toContainText('Importación lista');
+
+  const buscador = page.getByLabel('Buscar producto');
+  await buscador.fill('jamon');
+  await expect(page.getByRole('row', { name: /Jamón de pavo/ })).toContainText('Granel');
+  await buscador.fill('');
+
+  // El código dañado (notación científica) no se importó, pero el producto sí; el bueno quedó como texto.
+  expect(await invoke('products.byBarcode', { code: '7501000000028' })).toMatchObject({ ok: true, data: { description: 'Aceite Nutrioli 1 l', priceCents: 120050 } });
+  expect(await invoke('products.byBarcode', { code: '7.5010E+12' })).toMatchObject({ ok: true, data: null });
+  expect(await invoke('products.search', { query: 'sabritas' })).toMatchObject({ ok: true, data: [{ description: 'Sabritas originales 45 g' }] });
+  // El café de la prueba anterior tenía el mismo código: se actualizó, no se duplicó.
+  const cafe = await invoke('products.search', { query: 'cafe molido' });
+  expect(cafe).toMatchObject({ ok: true });
+  expect((cafe as { data: unknown[] }).data).toHaveLength(1);
+});
+
 test('una segunda instancia no abre otra ventana', async () => {
   const electronPath = app.process().spawnfile;
   const second = spawn(electronPath, [...EXTRA_ARGS, APP_DIR], {
@@ -401,6 +430,9 @@ test('un cajero sin permiso de inventario no entra a F3, y main le niega los usu
     description: 'Intruso', departmentId: crypto.randomUUID(), unit: 'pieza', costCents: null, priceCents: 100, wholesalePriceCents: null, minStock: 0, barcodes: [],
   })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
   expect(await invoke('users.create', { name: 'Otro', role: 'admin', password: 'clave-larga-1' })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  // Importar es solo del admin: sin permiso, main ni abre el diálogo.
+  expect(await invoke('import.pick')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('import.preview', { fileId: crypto.randomUUID() })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
 });
 
 test('cinco contraseñas incorrectas bloquean al cajero; la correcta tampoco entra, y el admin lo desbloquea', async () => {
