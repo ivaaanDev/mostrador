@@ -133,6 +133,61 @@ export interface Department {
   readonly locked: boolean;
 }
 
+/** Archivo elegido para importar. La ventana nunca ve la ruta: solo este identificador. */
+export interface ImportPick {
+  readonly fileId: string;
+  readonly fileName: string;
+}
+
+export interface ImportIssue {
+  readonly line: number;
+  readonly severity: 'error' | 'warning';
+  readonly message: string;
+  readonly description: string;
+}
+
+export interface ImportPreview {
+  readonly fileName: string;
+  readonly counts: {
+    /** Renglones con datos en el archivo. */
+    readonly rows: number;
+    /** Renglones que se importarían. */
+    readonly ready: number;
+    readonly errors: number;
+    readonly create: number;
+    readonly update: number;
+    readonly unchanged: number;
+    /** Productos cuya existencia cambia (inventario inicial o ajuste). */
+    readonly stockChanges: number;
+    readonly invalidCodes: number;
+    readonly withoutDepartment: number;
+    readonly granel: number;
+    readonly pieza: number;
+  };
+  /** Cuántos productos se infirieron granel por cada señal (uno puede tener varias). */
+  readonly unitSignals: {
+    readonly decimales: number;
+    readonly granel: number;
+    readonly kg: number;
+    readonly kilo: number;
+    readonly porKg: number;
+  };
+  readonly duplicateCodes: ReadonlyArray<{ readonly code: string; readonly lines: readonly number[] }>;
+  /** Como máximo 200 (los errores primero); los totales son de todos. */
+  readonly issues: readonly ImportIssue[];
+  readonly issueTotals: { readonly errors: number; readonly warnings: number };
+  /** Cuántas veces sale cada aviso, de todos los renglones (la lista de arriba se corta en 200). */
+  readonly warningCounts: ReadonlyArray<{ readonly message: string; readonly count: number }>;
+}
+
+export interface ImportResult {
+  readonly created: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly skipped: number;
+  readonly stockChanges: number;
+}
+
 export const DraftLine = z.object({
   /** Mientras no exista el catálogo, el demo usa el código escaneado. */
   productId: z.string().min(1).max(64),
@@ -226,6 +281,11 @@ export const contract = {
   'departments.create': channel<Department>()(z.object({ name: DepartmentName })),
   'departments.update': channel<Department>()(z.object({ id: Id, name: DepartmentName })),
   'departments.setActive': channel<Department>()(z.object({ id: Id, active: z.boolean() })),
+
+  /** Abre el diálogo nativo en main. Devuelve null si se cancela. */
+  'import.pick': channel<ImportPick | null>()(Empty),
+  'import.preview': channel<ImportPreview>()(z.object({ fileId: Id })),
+  'import.apply': channel<ImportResult>()(z.object({ fileId: Id })),
 
   'draft.get': channel<Draft | null>()(Empty),
   'draft.save': channel<null>()(Draft),

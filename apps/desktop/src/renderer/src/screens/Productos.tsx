@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import { can, formatMXN, formatQty, parseKilos, parsePesos } from '@pos/core';
-import type { CurrentOperator, Department, ProductDetail, ProductSummary } from '@pos/contracts';
+import type { CurrentOperator, Department, ImportPick, ImportPreview, ProductDetail, ProductSummary } from '@pos/contracts';
 import { AppDialog, Button, ConfirmDialog, TextField } from '@pos/ui';
 import { call, errorMessage } from '../lib/ipc';
 import { useScanHandler } from '../lib/scanner';
@@ -20,10 +20,13 @@ const minStockText = (unit: 'pieza' | 'granel', qty: number) => (unit === 'grane
 export function Productos({ operator }: { operator: CurrentOperator }) {
   const toast = useToast();
   const canEdit = can(operator, 'inventario.editar');
+  const canImport = can(operator, 'inventario.importar');
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<ProductSummary[]>([]);
   const [editing, setEditing] = useState<Editing>(null);
   const [showDepartments, setShowDepartments] = useState(false);
+  const [importing, setImporting] = useState<{ pick: ImportPick; preview: ImportPreview } | null>(null);
+  const [picking, setPicking] = useState(false);
   const [deactivating, setDeactivating] = useState<ProductSummary | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const lastRequest = useRef(0);
@@ -51,7 +54,18 @@ export function Productos({ operator }: { operator: CurrentOperator }) {
         else toast.show(`El código ${code} no está en el catálogo.`, 'error');
       })
       .catch((err: unknown) => toast.show(errorMessage(err), 'error'));
-  }, editing === null && !showDepartments);
+  }, editing === null && !showDepartments && importing === null);
+
+  // El diálogo nativo lo abre main; la ventana solo recibe un identificador y la vista previa.
+  const startImport = () => {
+    setPicking(true);
+    call('import.pick')
+      .then(async (pick) => {
+        if (pick) setImporting({ pick, preview: await call('import.preview', { fileId: pick.fileId }) });
+      })
+      .catch((err: unknown) => toast.show(errorMessage(err), 'error'))
+      .finally(() => setPicking(false));
+  };
 
   const toggleActive = (p: ProductSummary, active: boolean) => {
     call('products.setActive', { id: p.id, active })
@@ -72,6 +86,7 @@ export function Productos({ operator }: { operator: CurrentOperator }) {
         <TextField label="Buscar producto" value={query} onChange={setQuery} scanTarget />
         {canEdit ? <Button variant="primary" onPress={() => setEditing({ kind: 'nuevo' })}>Nuevo producto</Button> : null}
         {canEdit ? <Button onPress={() => setShowDepartments(true)}>Departamentos</Button> : null}
+        {canImport ? <Button isDisabled={picking} onPress={startImport}>Importar</Button> : null}
       </div>
 
       <table className="products-table" aria-label="Productos">
@@ -112,6 +127,14 @@ export function Productos({ operator }: { operator: CurrentOperator }) {
       ) : null}
       {showDepartments ? (
         <DepartmentsDialog departments={departments} onChanged={loadDepartments} onClose={() => setShowDepartments(false)} />
+      ) : null}
+      {importing ? (
+        <ImportDialog
+          pick={importing.pick}
+          preview={importing.preview}
+          onClose={() => setImporting(null)}
+          onDone={() => { setImporting(null); loadDepartments(); search(query); }}
+        />
       ) : null}
       <ConfirmDialog
         isOpen={deactivating !== null}
@@ -358,6 +381,82 @@ function DepartmentsDialog({ departments, onChanged, onClose }: {
             </li>
           ))}
         </ul>
+        {error ? <p className="form-error" role="alert">{error}</p> : null}
+      </div>
+    </AppDialog>
+  );
+}
+
+function ImportDialog({ pick, preview, onClose, onDone }: {
+  pick: ImportPick;
+  preview: ImportPreview;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { counts, unitSignals, issues, issueTotals } = preview;
+
+  const apply = () => {
+    setBusy(true);
+    setError(null);
+    call('import.apply', { fileId: pick.fileId })
+      .then((r) => {
+        toast.show(`Importación lista: ${r.created} nuevos, ${r.updated} actualizados, ${r.unchanged} sin cambios, ${r.skipped} saltados.`);
+        onDone();
+      })
+      .catch((err: unknown) => { setError(errorMessage(err)); setBusy(false); });
+  };
+
+  return (
+    <AppDialog
+      title="Importar productos"
+      isOpen
+      onOpenChange={(open) => { if (!open && !busy) onClose(); }}
+      actions={(
+        <>
+          <Button onPress={onClose} isDisabled={busy}>Cancelar</Button>
+          <Button variant="primary" onPress={apply} isDisabled={busy || counts.ready === 0}>Importar</Button>
+        </>
+      )}
+    >
+      <div className="user-form">
+        <p className="muted">Archivo: <strong>{pick.fileName}</strong></p>
+        <ul aria-label="Resumen de la importación">
+          <li>{counts.rows} renglones en el archivo; {counts.ready} listos.</li>
+          <li>{counts.create} productos nuevos, {counts.update} se actualizan y {counts.unchanged} quedan igual.</li>
+          <li>{counts.stockChanges} productos cambian de existencia.</li>
+          <li>{counts.granel} granel y {counts.pieza} pieza ({counts.withoutDepartment} sin departamento).</li>
+          <li>
+            Granel por: decimales {unitSignals.decimales}, «granel» {unitSignals.granel}, « kg» {unitSignals.kg},
+            «kilo» {unitSignals.kilo}, «/kg» {unitSignals.porKg}.
+          </li>
+          <li>{counts.invalidCodes} códigos dañados (se importa el producto sin código).</li>
+        </ul>
+        {preview.duplicateCodes.length > 0 ? (
+          <p className="muted">Códigos repetidos en el archivo: {preview.duplicateCodes.length}. Solo el primer renglón conserva el código.</p>
+        ) : null}
+        <p>
+          <strong>{issueTotals.errors}</strong> errores (esos renglones no se importan) y <strong>{issueTotals.warnings}</strong> avisos.
+          {issues.length < issueTotals.errors + issueTotals.warnings ? ` Se muestran los primeros ${issues.length}.` : ''}
+        </p>
+        {issues.length > 0 ? (
+          <div className="import-issues" style={{ maxHeight: '16rem', overflow: 'auto' }}>
+            <table className="products-table" aria-label="Errores y avisos">
+              <thead><tr><th className="num">Renglón</th><th>Producto</th><th>Qué pasa</th></tr></thead>
+              <tbody>
+                {issues.map((i, k) => (
+                  <tr key={`${i.line}-${k}`}>
+                    <td className="num">{i.line}</td>
+                    <td>{i.description}</td>
+                    <td>{i.severity === 'error' ? <span className="badge" data-tone="warn">Error</span> : null} {i.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}
       </div>
     </AppDialog>
