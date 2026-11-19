@@ -31,9 +31,16 @@ export const CHANNELS = [
   'import.pick',
   'import.preview',
   'import.apply',
-  'draft.get',
-  'draft.save',
-  'draft.clear',
+  'ticket.get',
+  'ticket.addBarcode',
+  'ticket.addProduct',
+  'ticket.addCommon',
+  'ticket.setQuantity',
+  'ticket.removeLine',
+  'ticket.toggleWholesale',
+  'ticket.park',
+  'ticket.switch',
+  'ticket.delete',
   'devices.status',
   'devices.reportTestScan',
   'updates.status',
@@ -46,7 +53,7 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'shortcut'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'shortcut'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

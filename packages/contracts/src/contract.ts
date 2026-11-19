@@ -3,7 +3,7 @@
 // siempre los decide main con la base de datos.
 
 import { z } from 'zod';
-import type { Role } from '@pos/core';
+import type { PriceMode, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
@@ -185,17 +185,85 @@ export interface ImportResult {
   readonly stockChanges: number;
 }
 
-export const DraftLine = z.object({
-  /** Mientras no exista el catálogo, el demo usa el código escaneado. */
-  productId: z.string().min(1).max(64),
+// ---------------------------------------------------------------- ticket
+
+/** De dónde salió el renglón. Va en la bitácora del ticket. */
+export const TICKET_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado'] as const;
+export type TicketSource = (typeof TICKET_SOURCES)[number];
+
+/** Lo que se guarda de cada renglón en `drafts.data`. Los precios van congelados desde que se agrega. */
+export const StoredLine = z.object({
+  id: z.uuid(),
+  productId: z.uuid().nullable(),
+  code: z.string().max(64).nullable(),
+  description: z.string().min(1).max(120),
+  unit: z.enum(['pieza', 'granel']),
+  priceMode: z.enum(['menudeo', 'mayoreo']),
+  retailCents: z.number().int().min(0),
+  wholesaleCents: z.number().int().min(0).nullable(),
   qty: z.number().int().positive(),
+  fixedAmountCents: z.number().int().positive().nullable(),
+  discountCents: z.number().int().min(0),
 });
 
-export const Draft = z.object({
-  priceList: z.enum(['menudeo', 'mayoreo']),
-  lines: z.array(DraftLine).max(500),
+/** Un ticket abierto (una fila de `drafts`; su `id` es el de la fila). */
+export const StoredTicket = z.object({
+  /** Número para mostrar («Ticket 2»). */
+  number: z.number().int().positive(),
+  createdAt: z.string(),
+  lines: z.array(StoredLine).max(500),
 });
-export type Draft = z.infer<typeof Draft>;
+export type StoredTicket = z.infer<typeof StoredTicket>;
+
+/** Un renglón como lo ve la ventana: ya con el importe y la existencia calculados por main. */
+export interface TicketLine {
+  readonly id: string;
+  /** Nulo en un artículo común. */
+  readonly productId: string | null;
+  readonly code: string | null;
+  readonly description: string;
+  readonly unit: TicketUnit;
+  readonly priceMode: PriceMode;
+  /** Precio vigente: por kilo si es granel. */
+  readonly unitPriceCents: number;
+  readonly hasWholesale: boolean;
+  /** Piezas, o gramos si es granel. */
+  readonly qty: number;
+  readonly amountCents: number;
+  readonly discountCents: number;
+  /** Existencia actual del producto; null en un artículo común. Puede ser 0 o negativa: se vende igual. */
+  readonly stockQty: number | null;
+}
+
+export interface TicketView {
+  readonly id: string;
+  readonly number: number;
+  readonly lines: readonly TicketLine[];
+  readonly totalCents: number;
+}
+
+export interface TicketSummary {
+  readonly id: string;
+  readonly number: number;
+  readonly lineCount: number;
+  readonly totalCents: number;
+}
+
+export interface TicketState {
+  /** Todos los tickets abiertos, en orden de creación. */
+  readonly tickets: readonly TicketSummary[];
+  readonly active: TicketView;
+  /** El renglón que se acaba de agregar o cambiar, para seleccionarlo. */
+  readonly lastLineId: string | null;
+}
+
+export type AddBarcodeResult =
+  | { readonly outcome: 'agregado'; readonly state: TicketState }
+  | { readonly outcome: 'no_encontrado'; readonly reason: 'no_existe' | 'desactivado' }
+  /** Es granel: la ventana pide kilos o importe y manda `ticket.addProduct`. No se escribió nada todavía. */
+  | { readonly outcome: 'pide_granel'; readonly product: ProductSummary };
+
+const Qty = z.number().int().min(1).max(9_999);
 
 export type DeviceState = 'sin-probar' | 'listo' | 'sin-configurar' | 'desconectado' | 'error';
 
@@ -284,9 +352,37 @@ export const contract = {
   'import.preview': channel<ImportPreview>()(z.object({ fileId: Id })),
   'import.apply': channel<ImportResult>()(z.object({ fileId: Id })),
 
-  'draft.get': channel<Draft | null>()(Empty),
-  'draft.save': channel<null>()(Draft),
-  'draft.clear': channel<null>()(Empty),
+  /** Los tickets abiertos y el activo. Si no hay ninguno, abre uno vacío. */
+  'ticket.get': channel<TicketState>()(Empty),
+  /** Escáner o código tecleado + Enter. Solo productos activos. `qty` es la cantidad de INS Varios. */
+  'ticket.addBarcode': channel<AddBarcodeResult>()(z.object({
+    code: Barcode,
+    source: z.enum(['escaner', 'teclado']),
+    qty: Qty.optional(),
+  })),
+  /** Un producto elegido (búsqueda, o el granel que pidió kilos o importe). Granel exige `grams` o `amountCents`. */
+  'ticket.addProduct': channel<TicketState>()(z.object({
+    productId: Id,
+    source: z.enum(['escaner', 'busqueda', 'teclado']),
+    qty: Qty.optional(),
+    grams: z.number().int().min(1).max(100_000).optional(),
+    amountCents: Money.min(1).optional(),
+  })),
+  'ticket.addCommon': channel<TicketState>()(z.object({
+    description: z.string().trim().min(1, 'Escribe la descripción.').max(120, 'La descripción es de hasta 120 letras.'),
+    priceCents: Money,
+    qty: Qty,
+  })),
+  /** «+» y «−». Restar exige `venta.borrarRenglon`. */
+  'ticket.setQuantity': channel<TicketState>()(z.object({ lineId: Id, delta: z.union([z.literal(1), z.literal(-1)]) })),
+  'ticket.removeLine': channel<TicketState>()(z.object({ lineId: Id })),
+  'ticket.toggleWholesale': channel<TicketState>()(z.object({ lineId: Id })),
+  /** F6: deja el ticket pendiente y abre uno nuevo. */
+  'ticket.park': channel<TicketState>()(Empty),
+  /** F5: cambia al ticket indicado, o al siguiente si no se indica. */
+  'ticket.switch': channel<TicketState>()(z.object({ ticketId: Id.optional() })),
+  /** Elimina el ticket activo sin cobrar. */
+  'ticket.delete': channel<TicketState>()(Empty),
 
   'devices.status': channel<DevicesStatus>()(Empty),
   'devices.reportTestScan': channel<DevicesStatus>()(z.object({
@@ -315,6 +411,8 @@ export interface EventPayloads {
   'updates.changed': UpdateState;
   'session.changed': CurrentOperator | null;
   'cash.changed': CashStatus;
+  /** El ticket cambió (cualquier intención). La ventana pinta el estado completo que trae. */
+  'ticket.changed': TicketState;
   /** Teclas que main no deja pasar a Chromium ni al menú de Windows y reenvía a la ventana. */
   'shortcut': { key: 'F5' | 'F10' };
 }

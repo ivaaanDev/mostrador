@@ -5,7 +5,6 @@ import { app, type BrowserWindow } from 'electron';
 import type { HandlerMap } from './ipc';
 import type { AppServices } from './services';
 import { showMessage, showOpenFile } from './dialogs';
-import { PosError } from './errors';
 
 export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | null): HandlerMap {
   return {
@@ -79,19 +78,19 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'import.preview': { permission: 'inventario.importar', run: ({ fileId }) => s.inventoryImport.preview(fileId) },
     'import.apply': { permission: 'inventario.importar', run: ({ fileId }) => s.inventoryImport.apply(fileId) },
 
-    'draft.get': { run: () => s.draft.get() },
-    'draft.save': {
-      permission: 'venta.cobrar',
-      run: (draft) => {
-        if (!s.cash.isOpen()) throw new PosError('CONFLICTO', 'Abre la caja antes de vender.');
-        if (draft.priceList === 'mayoreo' && !s.can('venta.mayoreo')) {
-          throw s.denied('venta.mayoreo');
-        }
-        s.draft.save(draft, s.auth.current()?.id ?? '');
-        return null;
-      },
-    },
-    'draft.clear': { run: () => { s.draft.clear(); return null; } },
+    // El servicio de tickets revisa permiso y caja abierta por su cuenta; el permiso del canal es la primera barrera.
+    'ticket.get': { run: () => s.ticket.get() },
+    'ticket.addBarcode': { permission: 'venta.cobrar', run: ({ code, source, qty }) => s.ticket.addBarcode(code, source, qty) },
+    'ticket.addProduct': { permission: 'venta.cobrar', run: (input) => s.ticket.addProduct(input) },
+    'ticket.addCommon': { permission: 'venta.articuloComun', run: (input) => s.ticket.addCommon(input) },
+    // Sumar es de venta; restar (delta −1) exige `venta.borrarRenglon`, y lo revisa el servicio.
+    'ticket.setQuantity': { permission: 'venta.cobrar', run: ({ lineId, delta }) => s.ticket.setQuantity(lineId, delta) },
+    'ticket.removeLine': { permission: 'venta.borrarRenglon', run: ({ lineId }) => s.ticket.removeLine(lineId) },
+    'ticket.toggleWholesale': { permission: 'venta.mayoreo', run: ({ lineId }) => s.ticket.toggleWholesale(lineId) },
+    'ticket.park': { permission: 'venta.cobrar', run: () => s.ticket.park() },
+    'ticket.switch': { permission: 'venta.cobrar', run: ({ ticketId }) => s.ticket.switchTo(ticketId) },
+    // Eliminar un ticket con renglones exige `venta.eliminarTicket`; uno vacío se descarta sin permiso (lo revisa el servicio).
+    'ticket.delete': { permission: 'venta.cobrar', run: () => s.ticket.deleteActive() },
 
     'devices.status': { auth: 'publico', run: () => s.devices.status() },
     'devices.reportTestScan': { run: ({ code, avgGapMs }) => s.devices.reportTestScan(code, avgGapMs) },

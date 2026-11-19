@@ -13,10 +13,10 @@ import { AuthService } from './auth';
 import { BackupService } from './backup';
 import { CashService } from './cash';
 import { CatalogService } from './catalog';
-import { DraftService } from './draft';
 import { ImportService } from './import';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
+import { TicketService } from './ticket';
 import { UsersService } from './users';
 
 export type Emit = <E extends EventName>(event: E, payload: EventPayload<E>) => void;
@@ -30,7 +30,7 @@ export interface AppServices {
   readonly cash: CashService;
   readonly catalog: CatalogService;
   readonly inventoryImport: ImportService;
-  readonly draft: DraftService;
+  readonly ticket: TicketService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
@@ -57,9 +57,9 @@ export function createServices(deps: {
   const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
-  const draft = new DraftService(deps.db);
+  const ticket = new TicketService(deps.db, audit, auth, cash, (state) => deps.emit('ticket.changed', state));
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
-  const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !draft.hasItems());
+  const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
 
   return {
@@ -71,7 +71,7 @@ export function createServices(deps: {
     cash,
     catalog,
     inventoryImport,
-    draft,
+    ticket,
     devices,
     updater,
     backup,
