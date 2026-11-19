@@ -98,9 +98,12 @@ describe('unidad', () => {
   it('decimales y palabras del nombre', () => {
     expect(inferUnit('Jamón', 12.5)).toEqual({ unit: 'granel', signals: ['decimales'] });
     expect(inferUnit('Frijol granel', 4)).toEqual({ unit: 'granel', signals: ['granel'] });
-    expect(inferUnit('Azúcar 1 KG', 4)).toEqual({ unit: 'granel', signals: ['kg'] });
-    expect(inferUnit('Queso KILO', null)).toEqual({ unit: 'granel', signals: ['kilo'] });
-    expect(inferUnit('Chorizo $/kg', 1)).toEqual({ unit: 'granel', signals: ['porKg'] });
+    // «kg», «kilo» y «/kg» en el nombre ya no cuentan: son envases que se venden por pieza.
+    expect(inferUnit('Animalitos Gapsa 5 Kg', 877)).toEqual({ unit: 'pieza', signals: [] });
+    expect(inferUnit('Azúcar 1 KG', 4)).toEqual({ unit: 'pieza', signals: [] });
+    expect(inferUnit('Queso KILO', null)).toEqual({ unit: 'pieza', signals: [] });
+    expect(inferUnit('Chorizo $/kg', 1)).toEqual({ unit: 'pieza', signals: [] });
+    expect(inferUnit('Chorizo $/kg', 2.25)).toEqual({ unit: 'granel', signals: ['decimales'] });
     expect(inferUnit('Galletas 170 g', 24)).toEqual({ unit: 'pieza', signals: [] });
     expect(inferUnit('Pila AA', null)).toEqual({ unit: 'pieza', signals: [] });
   });
@@ -141,11 +144,11 @@ describe('muestra de ~20 renglones', () => {
     expect(byLine(15)?.departmentId).toBe(NO_DEPARTMENT_ID);
     expect(byLine(16)?.departmentId).toBe(NO_DEPARTMENT_ID);
   });
-  it('granel por cada señal y existencia en kilos (el servicio la pasa a gramos)', () => {
+  it('granel por decimales o por «granel», y existencia en kilos (el servicio la pasa a gramos)', () => {
     expect(byLine(9)).toMatchObject({ unit: 'granel', unitSignals: ['decimales'], stockRaw: 12.5 });
     expect(byLine(10)?.unitSignals).toEqual(['granel']);
-    expect(byLine(11)?.unitSignals).toEqual(['kg']);
-    expect(byLine(12)?.unitSignals).toEqual(['kilo']);
+    expect(byLine(11)).toMatchObject({ unit: 'pieza', unitSignals: [] });
+    expect(byLine(12)).toMatchObject({ unit: 'pieza', unitSignals: [] });
     expect(byLine(13)).toMatchObject({ unit: 'granel', minRaw: 0.5 });
     expect(byLine(2)?.unit).toBe('pieza');
   });

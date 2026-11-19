@@ -60,8 +60,8 @@ describe('vista previa', () => {
     const preview = svc.preview(pick(fixtureText()));
     expect(preview.counts).toMatchObject({ rows: 22, errors: 3, ready: 19, create: 19, update: 0, unchanged: 0 });
     expect(preview.counts.invalidCodes).toBe(1);
-    expect(preview.counts.granel).toBe(5);
-    expect(preview.unitSignals).toEqual({ decimales: 2, granel: 1, kg: 1, kilo: 1, porKg: 1 });
+    expect(preview.counts.granel).toBe(3);
+    expect(preview.unitSignals).toEqual({ decimales: 2, granel: 1 });
     expect(preview.duplicateCodes).toEqual([{ code: '7501000000011', lines: [2, 20] }]);
     expect(preview.issues.slice(0, 2).map((i) => [i.line, i.severity])).toEqual([[18, 'error'], [19, 'error']]);
     expect(preview.issueTotals.errors).toBe(3);

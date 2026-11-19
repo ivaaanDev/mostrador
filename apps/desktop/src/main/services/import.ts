@@ -269,8 +269,7 @@ export class ImportService {
         pieza: ready.filter((i) => i.unit === 'pieza').length,
       },
       unitSignals: {
-        decimales: signalCount('decimales'), granel: signalCount('granel'), kg: signalCount('kg'),
-        kilo: signalCount('kilo'), porKg: signalCount('porKg'),
+        decimales: signalCount('decimales'), granel: signalCount('granel'),
       },
       duplicateCodes: parsed.duplicateCodes,
       issues: [...errorIssues, ...warningIssues].slice(0, MAX_ISSUES),

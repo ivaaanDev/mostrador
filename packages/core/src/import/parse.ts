@@ -17,8 +17,8 @@ export class ImportFormatError extends Error {
   override readonly name = 'ImportFormatError';
 }
 
-export type UnitSignal = 'decimales' | 'granel' | 'kg' | 'kilo' | 'porKg';
-export const UNIT_SIGNALS: readonly UnitSignal[] = ['decimales', 'granel', 'kg', 'kilo', 'porKg'];
+export type UnitSignal = 'decimales' | 'granel';
+export const UNIT_SIGNALS: readonly UnitSignal[] = ['decimales', 'granel'];
 
 export type ImportWarningKind =
   | 'sinCosto' | 'precioMenorCosto' | 'precioCero' | 'codigoInvalido' | 'codigoRepetido'
@@ -98,15 +98,15 @@ export function parseTsv(text: string): Array<{ line: number; cells: string[] }>
   return out;
 }
 
-/** Granel por la existencia con decimales, o por una señal en el nombre («granel», « kg», «kilo», «/kg»). */
+/**
+ * Granel solo por la existencia con decimales o por la palabra «granel» en el nombre. «kg» y «kilo» no cuentan:
+ * hay envases que se venden por pieza («Animalitos Gapsa 5 Kg»).
+ */
 export function inferUnit(description: string, stockRaw: number | null): { unit: 'pieza' | 'granel'; signals: UnitSignal[] } {
   const text = normalizeText(description);
   const signals: UnitSignal[] = [];
   if (stockRaw !== null && hasFraction(stockRaw)) signals.push('decimales');
   if (text.includes('granel')) signals.push('granel');
-  if (text.includes(' kg')) signals.push('kg');
-  if (text.includes('kilo')) signals.push('kilo');
-  if (text.includes('/kg')) signals.push('porKg');
   return { unit: signals.length > 0 ? 'granel' : 'pieza', signals };
 }
 

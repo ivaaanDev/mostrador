@@ -429,8 +429,7 @@ function ImportDialog({ pick, preview, onClose, onDone }: {
           <li>{counts.stockChanges} productos cambian de existencia.</li>
           <li>{counts.granel} granel y {counts.pieza} pieza ({counts.withoutDepartment} sin departamento).</li>
           <li>
-            Granel por: decimales {unitSignals.decimales}, «granel» {unitSignals.granel}, « kg» {unitSignals.kg},
-            «kilo» {unitSignals.kilo}, «/kg» {unitSignals.porKg}.
+            Granel por: decimales {unitSignals.decimales}, «granel» {unitSignals.granel}.
           </li>
           <li>{counts.invalidCodes} códigos dañados (se importa el producto sin código).</li>
         </ul>

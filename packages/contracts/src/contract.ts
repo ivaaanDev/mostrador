@@ -168,9 +168,6 @@ export interface ImportPreview {
   readonly unitSignals: {
     readonly decimales: number;
     readonly granel: number;
-    readonly kg: number;
-    readonly kilo: number;
-    readonly porKg: number;
   };
   readonly duplicateCodes: ReadonlyArray<{ readonly code: string; readonly lines: readonly number[] }>;
   /** Como máximo 200 (los errores primero); los totales son de todos. */
