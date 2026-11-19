@@ -23,7 +23,14 @@ interface Registry {
   push(handler: ScanHandler): () => void;
   /** El detector está a media lectura: los atajos deben esperar. */
   isReading(at: number): boolean;
+  /** Hay una ráfaga de al menos dos teclas rápidas (una tecla suelta no cuenta). */
+  isBurst(at: number): boolean;
+  /** ¿Este texto es la última lectura del escáner (hace instantes)? Distingue un escaneo de un código tecleado. */
+  wasScanned(code: string): boolean;
 }
+
+/** Cuánto tarda una lectura en llegar al Enter del campo que la recibió. */
+const SCAN_MEMORY_MS = 2_000;
 
 const ScannerContext = createContext<Registry | null>(null);
 
@@ -63,6 +70,7 @@ function restoreSnapshot(snapshot: Snapshot | null): void {
 
 export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; children: ReactNode }) {
   const stack = useRef<ScanHandler[]>([]);
+  const lastScan = useRef<{ code: string; at: number } | null>(null);
   const detector = useMemo(() => new ScanDetector({ maxGapMs }), [maxGapMs]);
 
   useEffect(() => {
@@ -89,6 +97,8 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
       if (step.type === 'enter') snapshot = null;
       if (step.type !== 'scan') return;
 
+      // Se recuerda siempre, también cuando la lectura entra a un campo: el campo decide con esto si fue escáner o teclado.
+      lastScan.current = { code: step.code, at: performance.now() };
       const active = document.activeElement;
       if (active instanceof HTMLElement && active.dataset['scan'] === 'field') return;
 
@@ -109,6 +119,11 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
       return () => { stack.current = stack.current.filter((h) => h !== handler); };
     },
     isReading: (at) => detector.isReading(at),
+    isBurst: (at) => detector.isBurst(at),
+    wasScanned: (code) => {
+      const last = lastScan.current;
+      return last !== null && last.code === code && performance.now() - last.at < SCAN_MEMORY_MS;
+    },
   }), [detector]);
 
   return <ScannerContext.Provider value={registry}>{children}</ScannerContext.Provider>;
@@ -124,8 +139,18 @@ export function useScanHandler(handler: ScanHandler, enabled = true): void {
   }, [registry, enabled]);
 }
 
-/** Para los atajos: `true` mientras el escáner está a media lectura. Sin escáner montado, siempre `false`. */
-export function useScanBusy(): (at: number) => boolean {
+/**
+ * Para los atajos: `true` mientras el escáner está a media lectura. Sin escáner montado, siempre `false`.
+ * Una tecla de un solo carácter («+», «−») ya está en el buffer del detector cuando el atajo la revisa:
+ * para esas solo cuenta una ráfaga de dos teclas o más.
+ */
+export function useScanBusy(): (at: number, key?: string) => boolean {
   const registry = useContext(ScannerContext);
-  return (at) => registry?.isReading(at) ?? false;
+  return (at, key) => (key !== undefined && key.length === 1 ? registry?.isBurst(at) : registry?.isReading(at)) ?? false;
+}
+
+/** Para los campos que reciben lecturas: `true` si el texto es lo que acaba de leer el escáner. */
+export function useWasScanned(): (code: string) => boolean {
+  const registry = useContext(ScannerContext);
+  return (code) => registry?.wasScanned(code) ?? false;
 }

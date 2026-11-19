@@ -122,6 +122,14 @@ export class ScanDetector {
     return this.#buffer.length > 0 && this.#continues(at);
   }
 
+  /**
+   * Ya van al menos dos teclas seguidas y rápidas. Una tecla suelta (la primera de una lectura, o la de una persona)
+   * todavía no es una ráfaga: así «+» y «−» pueden ser atajos y aun así un código con «-» adentro sigue siendo código.
+   */
+  isBurst(at: number): boolean {
+    return this.#buffer.length >= 2 && this.#continues(at);
+  }
+
   /** ¿Una tecla que llega en `at` sigue la ráfaga en curso? */
   #continues(at: number): boolean {
     const gap = at - this.#lastAt;

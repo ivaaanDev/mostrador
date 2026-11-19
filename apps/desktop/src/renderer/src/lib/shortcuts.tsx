@@ -4,7 +4,8 @@
 // Reglas:
 //   - No actúa con una ventana emergente abierta ni mientras el escáner está a media lectura.
 //   - Enter nunca lo maneja: lo resuelve el enrutador del escáner o el campo enfocado.
-//   - Supr con un campo enfocado que tiene texto borra texto, no el renglón.
+//   - Supr, «+», «−» y las flechas ↑ ↓ con un campo enfocado que tiene texto son de ese texto, no del renglón:
+//     con el buscador vacío mueven el ticket; con texto se escriben o mueven el cursor.
 //   - Ctrl+P nunca abre la impresión de Chromium (un diálogo que roba el foco).
 
 import { useEffect, useEffectEvent } from 'react';
@@ -16,6 +17,9 @@ export type ShortcutHandlers<C extends ShortcutContext> = Partial<Record<Shortcu
 
 const isDialogOpen = () => document.querySelector('.pos-overlay') !== null;
 
+/** Teclas que, con texto en el campo enfocado, son de ese texto. */
+const TEXT_KEYS = new Set(['Delete', '+', '-', 'ArrowUp', 'ArrowDown']);
+
 const hasText = (el: Element | null) =>
   (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value !== '';
 
@@ -23,8 +27,8 @@ export function useShortcuts<C extends ShortcutContext>(context: C, handlers: Sh
   const scanBusy = useScanBusy();
 
   const run = useEffectEvent((key: string, at: number): boolean => {
-    if (key === 'Enter' || isDialogOpen() || scanBusy(at)) return false;
-    if (key === 'Delete' && hasText(document.activeElement)) return false;
+    if (key === 'Enter' || isDialogOpen() || scanBusy(at, key)) return false;
+    if (TEXT_KEYS.has(key) && hasText(document.activeElement)) return false;
     const action = findAction(context, key);
     const handler = action ? handlers[action] : undefined;
     if (!handler) return false;

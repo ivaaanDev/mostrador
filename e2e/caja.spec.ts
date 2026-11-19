@@ -54,6 +54,12 @@ const pickUser = async (name: RegExp) => {
   await page.getByRole('button', { name }).click();
 };
 
+const NO_DEPARTMENT_ID = '79eaec9c-0e3e-4b07-b3e3-b9820bdb2a88';
+const PAPITAS = '7501055300846';
+const AGUA = '7501000111206';
+const JABON = '7501000555019';
+const CHICHARRON = '2000000000017';
+
 /** Llama a un canal desde la ventana y devuelve el sobre de resultado tal cual, sin lanzar. */
 const invoke = (channel: string, input?: unknown) =>
   page.evaluate(
@@ -145,25 +151,45 @@ test('la ventana no tiene Node y solo habla por canales permitidos', async () =>
   expect(result.blocked).toBe(true);
 });
 
-test('el escáner agrega a la venta aunque el foco esté en un botón', async () => {
-  await page.getByRole('button', { name: /Menudeo/ }).focus();
-  await scan('7501055300846');
-  await expect(page.locator('.line .code')).toHaveText(['7501055300846']);
-  // El Enter del escáner no "presionó" el botón enfocado.
-  await expect(page.getByRole('button', { name: /Menudeo/ })).toBeVisible();
+const lineCodes = () => page.locator('.ticket-table .line .code');
+const lineQtys = () => page.locator('.ticket-table .line .qty');
+const total = () => page.getByRole('status', { name: 'Total' }).locator('.ticket-total-amount');
+/** Entre una tecla y otra de una persona pasan más de los 40 ms con los que el sistema reconoce a un escáner. */
+const pausaHumana = () => page.waitForTimeout(150);
+const aviso = () => page.locator('.toast[data-visible]');
 
-  // En el buscador (campo del escáner) también agrega, y vuelve a sumar la misma pieza.
+test('el admin da de alta los productos para vender', async () => {
+  const create = (description: string, code: string, priceCents: number, extra: Record<string, unknown> = {}) =>
+    invoke('products.create', {
+      description, departmentId: NO_DEPARTMENT_ID, unit: 'pieza', costCents: null, priceCents,
+      wholesalePriceCents: null, minStock: 0, barcodes: [code], ...extra,
+    });
+  expect(await create('Papitas fritas', PAPITAS, 1850, { wholesalePriceCents: 1700 })).toMatchObject({ ok: true });
+  expect(await create('Agua mineral 600 ml', AGUA, 1200)).toMatchObject({ ok: true });
+  expect(await create('Jabón de barra', JABON, 2500)).toMatchObject({ ok: true });
+  expect(await create('Chicharrón prensado', CHICHARRON, 18000, { unit: 'granel' })).toMatchObject({ ok: true });
+});
+
+test('el escáner agrega a la venta aunque el foco esté en un botón', async () => {
+  await page.getByRole('button', { name: /Pendiente/ }).focus();
+  await scan(PAPITAS);
+  await expect(lineCodes()).toHaveText([PAPITAS]);
+  // El Enter del escáner no "presionó" el botón enfocado: no se dejó el ticket pendiente.
+  await expect(page.getByRole('navigation', { name: 'Tickets abiertos' })).toHaveCount(0);
+
+  // En el buscador (campo del escáner) también agrega, y vuelve a sumar la misma pieza al mismo renglón.
   await page.getByLabel('Buscar producto o escanear código').focus();
-  await scan('7501055300846');
-  await expect(page.locator('.line .qty-controls > span')).toHaveText(['2']);
+  await scan(PAPITAS);
+  await expect(lineQtys()).toHaveText(['2']);
+  await expect(lineCodes()).toHaveCount(1);
 });
 
 test('escanear un código que termina en Enter no dispara ningún atajo', async () => {
-  await page.getByRole('button', { name: /Menudeo/ }).focus();
-  await scan('7501055300846');
-  await expect(page.locator('.line .qty-controls > span')).toHaveText(['3']);
-  await expect(page.locator('.toast[data-visible]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Menudeo/ })).toBeVisible(); // F11 no se activó
+  await page.getByRole('button', { name: /Pendiente/ }).focus();
+  await scan(PAPITAS);
+  await expect(lineQtys()).toHaveText(['3']);
+  await expect(aviso()).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Tickets abiertos' })).toHaveCount(0); // F6 no se activó
   await expect(page.getByRole('heading', { name: 'Cobrar' })).toHaveCount(0); // F12 no se activó
 });
 
@@ -172,14 +198,15 @@ test('Ctrl+R no recarga, y F5 no recarga y llega como atajo', async () => {
   await osKey('R', ['control']);
   await osKey('R', ['control', 'shift']);
   await osKey('F5');
-  await expect(page.locator('.toast[data-visible]')).toContainText('Cambiar de ticket');
+  // Con un solo ticket abierto, F5 llega a la ventana y avisa; la página no se recargó.
+  await expect(page.locator('.toast[data-visible]')).toContainText('No hay otro ticket abierto');
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => (window as unknown as { marca?: number }).marca)).toBe(42);
 });
 
 test('F10 no recarga, enfoca el buscador y este sigue aceptando escritura', async () => {
   await page.evaluate(() => { (window as unknown as { marca: number }).marca = 43; });
-  await page.getByRole('button', { name: /Menudeo/ }).focus();
+  await page.getByRole('button', { name: /Pendiente/ }).focus();
   await osKey('F10');
   const buscador = page.getByLabel('Buscar producto o escanear código');
   await expect(buscador).toBeFocused();
@@ -198,6 +225,134 @@ test('Supr con texto en el buscador borra texto, no el renglón', async () => {
   await expect(buscador).toHaveValue('bc');
   await expect(page.locator('.toast[data-visible]')).toHaveCount(0);
   await buscador.fill('');
+});
+
+test('escanear dos productos y uno dos veces: un renglón por producto, con su cantidad', async () => {
+  await page.getByLabel('Buscar producto o escanear código').focus();
+  await scan(AGUA);
+  await scan(AGUA);
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA]);
+  await expect(lineQtys()).toHaveText(['3', '2']);
+  await expect(total()).toHaveText('$79.50'); // 3 × 18.50 + 2 × 12.00
+});
+
+test('INS Varios: la cantidad se teclea antes de escanear y vale solo para el siguiente producto', async () => {
+  await page.keyboard.press('Insert');
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo.getByRole('heading', { name: 'Varios' })).toBeVisible();
+  await page.keyboard.type('3', { delay: 90 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Varios' })).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Varios ×3' })).toBeVisible();
+
+  await scan(JABON);
+  await expect(lineQtys()).toHaveText(['3', '2', '3']);
+  await expect(page.getByText('Varios ×3')).toHaveCount(0);
+  await scan(JABON); // la cantidad ya se gastó: suma solo 1
+  await expect(lineQtys()).toHaveText(['3', '2', '4']);
+});
+
+test('«+» suma 1 al renglón seleccionado; con texto en el buscador se escribe', async () => {
+  const buscador = page.getByLabel('Buscar producto o escanear código');
+  await buscador.focus();
+  await page.keyboard.press('+'); // el último renglón agregado (jabón) está seleccionado
+  await expect(lineQtys()).toHaveText(['3', '2', '5']);
+  await pausaHumana(); // dos teclas a menos de 40 ms no las pulsa una persona: serían un escáner
+
+  await page.locator('.ticket-table .line').first().click();
+  await expect(page.locator('.ticket-table .line[data-selected] .code')).toHaveText(PAPITAS);
+  await buscador.focus();
+  await pausaHumana();
+  await page.keyboard.press('+');
+  await expect(lineQtys()).toHaveText(['4', '2', '5']);
+
+  // «+» con texto es del texto: no toca el ticket.
+  await page.keyboard.type('a', { delay: 90 });
+  await page.keyboard.press('+');
+  await expect(buscador).toHaveValue('a+');
+  await expect(lineQtys()).toHaveText(['4', '2', '5']);
+  await buscador.fill('');
+  await pausaHumana();
+
+  // «−» resta uno (propuesta; la clienta aún no dice cómo resta cantidad).
+  await page.keyboard.press('-');
+  await expect(lineQtys()).toHaveText(['3', '2', '5']);
+});
+
+test('granel por importe: el importe del renglón es exactamente lo tecleado', async () => {
+  const buscador = page.getByLabel('Buscar producto o escanear código');
+  await buscador.focus();
+  await page.keyboard.type('chicharron', { delay: 90 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Buscar producto' })).toBeVisible();
+  await expect(page.getByRole('option', { name: /Chicharrón prensado/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo.getByRole('heading', { name: 'Granel: Chicharrón prensado' })).toBeVisible();
+  await dialogo.getByRole('button', { name: 'Por importe' }).click();
+  await dialogo.getByLabel('Importe').fill('20');
+  await page.keyboard.press('Enter');
+
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA, JABON, CHICHARRON]);
+  const fila = page.locator('.ticket-table .line').last();
+  await expect(fila.locator('.amount')).toHaveText('$20.00');
+  await expect(fila.locator('.qty')).toHaveText('0.111 kg'); // 20 / 180 kg: gramos enteros derivados
+  await expect(total()).toHaveText('$224.50'); // 3 × 18.50 + 2 × 12 + 5 × 25 + 20
+});
+
+test('la existencia en 0 se ve en rojo y no impide vender', async () => {
+  await expect(page.locator('.ticket-table .line .stock[data-low]')).toHaveCount(4);
+});
+
+test('con un diálogo de la venta abierto, escanear no escribe en sus campos y avisa', async () => {
+  await page.getByLabel('Buscar producto o escanear código').focus();
+  await scan(CHICHARRON); // granel por código: pide kilos o importe
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo.getByRole('heading', { name: 'Granel: Chicharrón prensado' })).toBeVisible();
+  const kilos = dialogo.getByLabel('Kilos');
+  await kilos.click();
+  await page.keyboard.type('0.5', { delay: 90 });
+
+  await scan(AGUA);
+  await expect(kilos).toHaveValue('0.5');
+  await expect(aviso()).toContainText('Termina o cancela el diálogo antes de escanear');
+  await expect(lineQtys()).toHaveText(['3', '2', '5', '0.111 kg']); // el agua no se agregó
+
+  await kilos.fill('0.750');
+  await page.keyboard.press('Enter');
+  const fila = page.locator('.ticket-table .line').last();
+  await expect(fila.locator('.qty')).toHaveText('0.750 kg');
+  await expect(fila.locator('.amount')).toHaveText('$135.00');
+});
+
+test('Supr con el buscador vacío borra el renglón seleccionado', async () => {
+  const buscador = page.getByLabel('Buscar producto o escanear código');
+  await buscador.focus();
+  await page.keyboard.press('Delete'); // el granel de 0.750 kg es el seleccionado
+  await expect(lineCodes()).toHaveCount(4);
+  await expect(total()).toHaveText('$224.50');
+});
+
+test('F6 deja el ticket pendiente y abre otro; F5 cambia entre los dos', async () => {
+  await page.getByLabel('Buscar producto o escanear código').focus();
+  await page.keyboard.press('F6');
+  const tabs = page.getByRole('navigation', { name: 'Tickets abiertos' });
+  await expect(tabs.getByRole('button')).toHaveCount(2);
+  await expect(lineCodes()).toHaveCount(0);
+
+  await scan(AGUA);
+  await expect(lineCodes()).toHaveText([AGUA]);
+  await expect(tabs.getByRole('button', { name: /Ticket 2/ })).toHaveAttribute('aria-current', 'true');
+
+  await osKey('F5');
+  await expect(lineCodes()).toHaveCount(4);
+  await expect(tabs.getByRole('button', { name: /Ticket 1/ })).toHaveAttribute('aria-current', 'true');
+  await osKey('F5');
+  await expect(lineCodes()).toHaveText([AGUA]);
+  await osKey('F5');
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA, JABON, CHICHARRON]);
+  await expect(total()).toHaveText('$224.50');
 });
 
 test('en Productos, escanear en "Descripción" no ensucia el campo y el código se agrega a la lista', async () => {
@@ -371,17 +526,24 @@ test('si la ventana se cae, se recupera con la sesión y la venta en curso', asy
   await expect.poll(bodyText, { timeout: 20_000 }).toContain('La pantalla se cerró y se recuperó sola');
   const text = await bodyText();
   expect(text).toContain('Venta actual'); // sesión intacta: no pidió contraseña
-  expect(text).toContain('7501055300846'); // venta en curso intacta
+  expect(text).toContain(PAPITAS); // venta en curso intacta
 });
 
 test('la sesión y la venta siguen después de cerrar y abrir la app', async () => {
   await app.close();
   await launch();
-  // Al reiniciar la app la sesión se cierra (vive en memoria), pero la venta en curso queda guardada.
+  // Al reiniciar la app la sesión se cierra (vive en memoria), pero los tickets abiertos quedan guardados.
   await expect(page.getByText('Hola, Doña Mary. Escribe tu contraseña.')).toBeVisible();
   await typePassword(ADMIN_PASSWORD);
-  // La caja abierta también quedó guardada: entra directo a la venta.
-  await expect(page.locator('.line .code')).toHaveText(['7501055300846']);
+  // La caja abierta también quedó guardada: entra directo a la venta, con los dos tickets y el mismo activo.
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA, JABON, CHICHARRON]);
+  await expect(total()).toHaveText('$224.50');
+  const tabs = page.getByRole('navigation', { name: 'Tickets abiertos' });
+  await expect(tabs.getByRole('button')).toHaveCount(2);
+  await expect(tabs.getByRole('button', { name: /Ticket 1/ })).toHaveAttribute('aria-current', 'true');
+  await osKey('F5');
+  await expect(lineCodes()).toHaveText([AGUA]);
+  await osKey('F5');
 });
 
 test('el admin da de alta a un cajero; este entra directo (la caja ya está abierta) y debe elegir su contraseña', async () => {
@@ -400,7 +562,7 @@ test('el admin da de alta a un cajero; este entra directo (la caja ya está abie
   await expect(page.getByRole('heading', { name: 'Elige tu contraseña nueva' })).toBeVisible();
 
   // main rechaza todo lo demás mientras la contraseña sea temporal, aunque la ventana lo pida.
-  expect(await invoke('draft.get')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
+  expect(await invoke('ticket.get')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
   expect(await invoke('cash.status')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
   expect(await invoke('users.list')).toMatchObject({ ok: false, error: { code: 'DEBE_CAMBIAR_CONTRASENA' } });
 

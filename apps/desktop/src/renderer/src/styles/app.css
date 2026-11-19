@@ -73,22 +73,42 @@ body { overflow: hidden; }
 
 /* ------------------------------------------------------------ venta */
 
-.venta { display: grid; grid-template-columns: minmax(0, 1fr) 420px; height: 100%; }
-.venta-left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--pos-space-4); padding: var(--pos-space-4) var(--pos-space-5); min-height: 0; }
+.venta { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100%; }
+.venta-left { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--pos-space-3); padding: var(--pos-space-4) var(--pos-space-5); min-height: 0; }
+.search-row { display: flex; align-items: end; gap: var(--pos-space-3); }
+.search-row .pos-field { flex: 1; }
 .search-row .pos-input { min-height: 52px; font-size: var(--pos-text-lg); }
+.varios-chip { margin: 0; display: inline-flex; align-items: center; gap: var(--pos-space-2); padding: var(--pos-space-2) var(--pos-space-3); border-radius: var(--pos-radius-s); background: var(--pos-primary-soft); font-weight: 700; white-space: nowrap; }
 
-.ticket { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--pos-surface); border-left: 1px solid var(--pos-line); }
+.ticket-table-wrap { min-height: 0; overflow: auto; background: var(--pos-surface); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); }
+.ticket-table { width: 100%; border-collapse: collapse; font-size: var(--pos-text-md); }
+.ticket-table th { position: sticky; top: 0; padding: var(--pos-space-2) var(--pos-space-3); text-align: left; font-size: var(--pos-text-sm); color: var(--pos-ink-2); background: var(--pos-surface-2); border-bottom: 1px solid var(--pos-line-strong); }
+.ticket-table td { padding: var(--pos-space-2) var(--pos-space-3); border-bottom: 1px dashed var(--pos-line-strong); vertical-align: middle; }
+.ticket-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ticket-table .empty td { padding: var(--pos-space-6) var(--pos-space-4); text-align: center; color: var(--pos-ink-3); }
+.ticket-table .code { font-variant-numeric: tabular-nums; word-break: break-all; }
+.ticket-table .line { cursor: pointer; }
+.ticket-table .line[data-selected] { background: var(--pos-primary-soft); box-shadow: inset 3px 0 0 var(--pos-primary); }
+.ticket-table .amount { font-weight: 750; }
+.ticket-table .stock[data-low] { color: var(--pos-danger); font-weight: 750; }
+.ticket-table .badge { margin-left: var(--pos-space-2); }
+.ticket-tabs { display: flex; flex-wrap: wrap; gap: var(--pos-space-2); }
+
+.ticket { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--pos-surface); border-left: 1px solid var(--pos-line); }
 .ticket-head { display: flex; align-items: center; justify-content: space-between; gap: var(--pos-space-3); padding: var(--pos-space-4) var(--pos-space-5) var(--pos-space-2); }
 .ticket-head h2 { font-size: var(--pos-text-lg); }
-.lines { margin: 0; padding: 0 var(--pos-space-3); list-style: none; overflow-y: auto; }
-.lines .empty { padding: var(--pos-space-6) var(--pos-space-4); text-align: center; color: var(--pos-ink-3); }
-.line { display: flex; align-items: center; justify-content: space-between; gap: var(--pos-space-3); padding: var(--pos-space-2) var(--pos-space-2); border-bottom: 1px dashed var(--pos-line-strong); }
-.line .code { font-weight: 700; word-break: break-all; }
-.qty-controls { display: inline-flex; align-items: center; gap: var(--pos-space-2); }
-.qty-controls .pos-button { min-width: 36px; min-height: 36px; padding: 0 var(--pos-space-2); }
-.qty-controls > span { min-width: 28px; text-align: center; font-weight: 750; }
+.ticket-total { display: grid; gap: var(--pos-space-1); padding: var(--pos-space-3) var(--pos-space-5) var(--pos-space-4); border-bottom: 1px solid var(--pos-line); }
+.ticket-total-label { font-size: var(--pos-text-sm); font-weight: 650; color: var(--pos-ink-2); }
+.ticket-total-amount { font-size: 56px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.ticket-actions { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--pos-space-2); padding: var(--pos-space-4) var(--pos-space-5); overflow-y: auto; }
 .ticket-foot { display: grid; gap: var(--pos-space-2); padding: var(--pos-space-4) var(--pos-space-5); border-top: 1px solid var(--pos-line); background: var(--pos-surface-2); }
-.pieces { margin: 0; font-size: var(--pos-text-lg); font-weight: 700; }
+
+.search-dialog { display: grid; gap: var(--pos-space-3); min-width: min(560px, 80vw); }
+.search-results { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; border: 1px solid var(--pos-line); border-radius: var(--pos-radius-s); }
+.search-results li { display: flex; justify-content: space-between; gap: var(--pos-space-3); padding: var(--pos-space-2) var(--pos-space-3); border-bottom: 1px solid var(--pos-line); cursor: pointer; }
+.search-results li[data-selected] { background: var(--pos-primary-soft); font-weight: 650; }
+.search-results .empty { cursor: default; color: var(--pos-ink-3); justify-content: center; }
+.search-results .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ------------------------------------------------------------ aviso flotante */
 
