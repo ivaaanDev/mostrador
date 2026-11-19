@@ -8,11 +8,11 @@ import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
-import { Inventario } from './Inventario';
+import { Productos } from './Productos';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'inventario' | 'caja' | 'usuarios' | 'diagnostico';
+type View = 'venta' | 'productos' | 'caja' | 'usuarios' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash } = useAppState();
@@ -22,7 +22,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
   const g = SHORTCUTS.global;
   const tabs: Array<{ id: View; label: string; key: string | undefined; visible: boolean }> = [
     { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
-    { id: 'inventario', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
+    { id: 'productos', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: true },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
@@ -32,7 +32,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
   useShortcuts('global', {
     ventas: () => setView('venta'),
     productos: () => {
-      if (can(operator, 'inventario.ver')) setView('inventario');
+      if (can(operator, 'inventario.ver')) setView('productos');
       else toast.show('Tu usuario no tiene permiso para entrar a Productos.', 'error');
     },
     inventario: () => toast.show(`${g.inventario.label}: todavía no está disponible.`),
@@ -67,7 +67,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
 
       <main className="content">
         {view === 'venta' ? <Venta operator={operator} /> : null}
-        {view === 'inventario' ? <Inventario operator={operator} /> : null}
+        {view === 'productos' && can(operator, 'inventario.ver') ? <Productos operator={operator} /> : null}
         {view === 'caja' ? <Caja /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}

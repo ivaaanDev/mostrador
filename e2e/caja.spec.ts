@@ -198,27 +198,122 @@ test('Supr con texto en el buscador borra texto, no el renglón', async () => {
   await buscador.fill('');
 });
 
-test('en inventario, escanear en "Nombre" no ensucia el campo', async () => {
+test('en Productos, escanear en "Descripción" no ensucia el campo y el código se agrega a la lista', async () => {
   await page.keyboard.press('F3');
-  const nombre = page.getByLabel('Nombre');
-  await nombre.click();
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  const descripcion = page.getByLabel('Descripción');
+  await descripcion.click();
   await page.keyboard.type('Sabritas', { delay: 90 });
   await scan('7501011123588');
-  await expect(nombre).toHaveValue('Sabritas');
-  await expect(page.getByText('Código leído: 7501011123588')).toBeVisible();
+  await expect(descripcion).toHaveValue('Sabritas');
+  await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7501011123588');
 });
 
-test('en inventario, un tropiezo a media lectura en "Nombre" tampoco ensucia el campo', async () => {
-  const nombre = page.getByLabel('Nombre');
-  await nombre.fill('');
-  await nombre.click();
+test('en Productos, un tropiezo a media lectura en "Descripción" tampoco ensucia el campo', async () => {
+  const descripcion = page.getByLabel('Descripción');
+  await descripcion.fill('');
+  await descripcion.click();
   await page.keyboard.type('Sabritas', { delay: 90 });
   // El sistema se traba 60 ms después del segundo dígito (más que el umbral de 40 ms).
   await page.keyboard.type('75', { delay: 4 });
   await page.waitForTimeout(60);
-  await scan('01011123588');
-  await expect(nombre).toHaveValue('Sabritas');
-  await expect(page.getByText('Código leído: 7501011123588')).toBeVisible();
+  await scan('01011123599');
+  await expect(descripcion).toHaveValue('Sabritas');
+  await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7501011123599');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+});
+
+test('el admin crea un producto con dos códigos y lo encuentra por «cafe», por «%molido» y por cada código', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Café molido 500 g');
+  await page.getByLabel('Costo').fill('50');
+  await page.getByLabel('Precio', { exact: true }).fill('85.50');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.fill('0075010111');
+  await codigo.press('Enter');
+  await codigo.fill('7501055300075');
+  await codigo.press('Enter');
+  await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('0075010111');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+
+  const buscador = page.getByLabel('Buscar producto');
+  const fila = page.getByRole('row', { name: /Café molido 500 g/ });
+  for (const texto of ['cafe', 'CAFÉ', '%molido', '0075010111', '7501055300075']) {
+    await buscador.fill(texto);
+    await expect(fila, `buscando «${texto}»`).toBeVisible();
+  }
+  await buscador.fill('molido');
+  await expect(fila).toHaveCount(0);
+  await buscador.fill('');
+
+  // Por el canal que usa la caja para escanear, el código se lee como texto (con su cero a la izquierda).
+  expect(await invoke('products.byBarcode', { code: '0075010111' })).toMatchObject({ ok: true, data: { description: 'Café molido 500 g', priceCents: 8550 } });
+  expect(await invoke('products.byBarcode', { code: '7501055300075' })).toMatchObject({ ok: true, data: { description: 'Café molido 500 g' } });
+  expect(await invoke('products.byBarcode', { code: '75010111' })).toMatchObject({ ok: true, data: null });
+});
+
+test('un código repetido se rechaza con el nombre del otro producto', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Otro café');
+  await page.getByLabel('Precio', { exact: true }).fill('10');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.fill('0075010111');
+  await codigo.press('Enter');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('alert')).toContainText('ya es del producto «Café molido 500 g»');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+});
+
+test('un código tecleado a mano, lento y con Enter, entra a la lista del producto', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Tecleado a mano');
+  await page.getByLabel('Precio', { exact: true }).fill('12');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.click();
+  await page.keyboard.type('7501000999001', { delay: 120 });
+  await page.keyboard.press('Enter');
+  const lista = page.getByRole('list', { name: 'Códigos del producto' });
+  await expect(lista).toContainText('7501000999001');
+  await expect(codigo).toHaveValue('');
+  // Enter en el campo agrega el código; no guarda el producto ni cierra el diálogo.
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+  expect(await invoke('products.byBarcode', { code: '7501000999001' })).toMatchObject({ ok: true, data: { description: 'Tecleado a mano' } });
+});
+
+test('al escanear en Productos el código de un producto desactivado se abre su ficha, no el alta', async () => {
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  await page.getByLabel('Descripción').fill('Galletas Marías');
+  await page.getByLabel('Precio', { exact: true }).fill('18');
+  const codigo = page.getByLabel('Código de barras');
+  await codigo.fill('7501000111222');
+  await codigo.press('Enter');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+
+  await page.getByRole('row', { name: /Galletas Marías/ }).getByRole('button', { name: 'Desactivar' }).click();
+  await page.getByRole('button', { name: 'Desactivar', exact: true }).last().click();
+  await expect(page.getByRole('row', { name: /Galletas Marías/ })).toContainText('Desactivado');
+  await expect(page.getByRole('heading', { name: 'Desactivar producto' })).toHaveCount(0);
+
+  // Con la ventana cerrada y el foco fuera de un campo, la lectura abre la ficha del producto.
+  await page.locator('h1').click();
+  await scan('7501000111222');
+  await expect(page.getByRole('heading', { name: 'Editar producto' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
+  await expect(page.getByLabel('Descripción')).toHaveValue('Galletas Marías');
+  await expect(page.getByRole('checkbox', { name: /Activo/ })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+
+  // Un código que no existe en ningún producto sí abre el alta, con ese código ya en la lista.
+  await page.locator('h1').click();
+  await scan('7509999000001');
+  await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7509999000001');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
 });
 
 test('una segunda instancia no abre otra ventana', async () => {
@@ -296,6 +391,15 @@ test('un cajero sin permiso de inventario no entra a F3, y main le niega los usu
   await expect(page.getByRole('button', { name: /Usuarios/ })).toHaveCount(0);
 
   expect(await invoke('users.list')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  // El cajero busca y escanea para vender, pero no ve fichas ni departamentos, no edita y no ve productos desactivados.
+  expect(await invoke('products.search', { query: 'cafe' })).toMatchObject({ ok: true });
+  expect(await invoke('products.byBarcode', { code: '0075010111' })).toMatchObject({ ok: true, data: { description: 'Café molido 500 g' } });
+  expect(await invoke('products.search', { query: 'cafe', includeInactive: true })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('products.get', { id: crypto.randomUUID() })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('departments.list')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('products.create', {
+    description: 'Intruso', departmentId: crypto.randomUUID(), unit: 'pieza', costCents: null, priceCents: 100, wholesalePriceCents: null, minStock: 0, barcodes: [],
+  })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
   expect(await invoke('users.create', { name: 'Otro', role: 'admin', password: 'clave-larga-1' })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
 });
 

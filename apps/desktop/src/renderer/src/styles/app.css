@@ -124,3 +124,18 @@ body { overflow: hidden; }
 .perm-group { display: grid; gap: var(--pos-space-1); }
 .check { display: flex; align-items: center; gap: var(--pos-space-2); cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--pos-primary); }
+
+/* ------------------------------------------------------------ productos */
+
+.products-table { width: 100%; border-collapse: collapse; background: var(--pos-surface); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); }
+.products-table th, .products-table td { padding: var(--pos-space-2) var(--pos-space-3); text-align: left; border-bottom: 1px solid var(--pos-line); vertical-align: middle; }
+.products-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.products-table tr[data-inactive] { background: var(--pos-surface-2); color: var(--pos-ink-2); }
+.products-table .actions { justify-content: flex-end; }
+.page > .actions { align-items: end; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.barcodes { display: grid; gap: var(--pos-space-2); }
+.chips { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--pos-space-2); }
+.chip { display: inline-flex; align-items: center; gap: var(--pos-space-2); padding: 2px var(--pos-space-2); border-radius: var(--pos-radius-s); background: var(--pos-primary-soft); font-variant-numeric: tabular-nums; }
+.chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: var(--pos-text-md); line-height: 1; }
+

@@ -5,7 +5,8 @@
 // Para cambiar el esquema: edita este archivo y corre `npm run db:generate -w @pos/desktop`.
 // Nunca edites una migración ya publicada; crea una nueva.
 
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { Draft } from '@pos/contracts';
 
 /** Configuración de la tienda y de esta PC (clave → valor). */
@@ -94,4 +95,91 @@ export const outbox = sqliteTable(
     sentAt: text(),
   },
   (t) => [index('outbox_pending_idx').on(t.sentAt, t.id)],
+);
+
+export const PRODUCT_UNITS = ['pieza', 'granel'] as const;
+export const STOCK_MOVEMENT_TYPES = ['inventario_inicial', 'entrada', 'ajuste', 'venta', 'cancelacion', 'devolucion'] as const;
+
+/** Departamentos. `name_key` es el nombre sin acentos ni mayúsculas: ahí vive la unicidad. Nunca se borran. */
+export const departments = sqliteTable(
+  'departments',
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    nameKey: text().notNull(),
+    active: integer({ mode: 'boolean' }).notNull().default(true),
+    createdAt: text().notNull(),
+    updatedAt: text().notNull(),
+  },
+  (t) => [uniqueIndex('departments_name_key_uq').on(t.nameKey)],
+);
+
+/**
+ * Productos. Pieza se cuenta en piezas; granel en gramos y su precio es por kilo. Todo entero.
+ * `stock_qty` es una caché: se mueve en la misma transacción que cada fila de `stock_movements`.
+ */
+export const products = sqliteTable(
+  'products',
+  {
+    id: text().primaryKey(),
+    description: text().notNull(),
+    /** Descripción en minúsculas y sin acentos (`normalizeText`). La búsqueda usa esta columna. */
+    searchText: text().notNull(),
+    departmentId: text().notNull().references(() => departments.id),
+    unit: text({ enum: PRODUCT_UNITS }).notNull(),
+    costCents: integer(),
+    priceCents: integer().notNull(),
+    wholesalePriceCents: integer(),
+    minStock: integer().notNull().default(0),
+    stockQty: integer().notNull().default(0),
+    active: integer({ mode: 'boolean' }).notNull().default(true),
+    createdAt: text().notNull(),
+    updatedAt: text().notNull(),
+  },
+  (t) => [
+    index('products_search_text_idx').on(t.searchText),
+    index('products_department_idx').on(t.departmentId),
+    check('products_price_ck', sql`${t.priceCents} >= 0`),
+    check('products_cost_ck', sql`${t.costCents} IS NULL OR ${t.costCents} >= 0`),
+    check('products_wholesale_ck', sql`${t.wholesalePriceCents} IS NULL OR ${t.wholesalePriceCents} >= 0`),
+    check('products_min_stock_ck', sql`${t.minStock} >= 0`),
+  ],
+);
+
+/** Códigos de barras: texto (nunca número), varios por producto, únicos en toda la tienda. */
+export const productBarcodes = sqliteTable(
+  'product_barcodes',
+  {
+    id: text().primaryKey(),
+    productId: text().notNull().references(() => products.id),
+    code: text().notNull(),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    uniqueIndex('product_barcodes_code_uq').on(t.code),
+    index('product_barcodes_product_idx').on(t.productId),
+  ],
+);
+
+/**
+ * Movimientos de existencia. Solo se agrega: dos triggers (en la migración 0002, no en el snapshot de Drizzle)
+ * rechazan UPDATE y DELETE. La cantidad lleva signo.
+ */
+export const stockMovements = sqliteTable(
+  'stock_movements',
+  {
+    id: text().primaryKey(),
+    productId: text().notNull().references(() => products.id),
+    type: text({ enum: STOCK_MOVEMENT_TYPES }).notNull(),
+    qty: integer().notNull(),
+    costCents: integer(),
+    operatorId: text().notNull().references(() => operators.id),
+    reason: text(),
+    reference: text(),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    index('stock_movements_product_idx').on(t.productId, t.createdAt),
+    check('stock_movements_qty_ck', sql`${t.qty} <> 0`),
+  ],
 );

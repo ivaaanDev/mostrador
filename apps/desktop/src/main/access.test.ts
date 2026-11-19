@@ -36,3 +36,32 @@ describe('acceso a los canales', () => {
     expect(checkAccess({ permission: 'admin.usuarios' }, op({ role: 'admin' }))).toEqual({ ok: true });
   });
 });
+
+describe('catálogo: quién puede qué', () => {
+  const cajero = op({ permissions: ['venta.mayoreo'] });
+  const conVer = op({ permissions: [] });
+  const specs = {
+    buscar: { permission: 'venta.cobrar' as const },
+    ver: { permission: 'inventario.ver' as const },
+    editar: { permission: 'inventario.editar' as const },
+  };
+
+  it('el cajero busca y escanea, pero no ve la ficha ni la lista de departamentos ni edita', () => {
+    expect(checkAccess(specs.buscar, cajero)).toEqual({ ok: true });
+    expect(checkAccess(specs.ver, cajero)).toMatchObject({ ok: false, code: 'SIN_PERMISO', denied: 'inventario.ver' });
+    expect(checkAccess(specs.editar, cajero)).toMatchObject({ ok: false, code: 'SIN_PERMISO', denied: 'inventario.editar' });
+  });
+
+  it('ni dándole los permisos de inventario a mano un cajero entra: son «nunca»', () => {
+    const tramposo = op({ permissions: ['inventario.ver', 'inventario.editar'] });
+    expect(checkAccess(specs.ver, tramposo)).toMatchObject({ ok: false, code: 'SIN_PERMISO' });
+    expect(checkAccess(specs.editar, tramposo)).toMatchObject({ ok: false, code: 'SIN_PERMISO' });
+    expect(checkAccess(specs.buscar, conVer)).toEqual({ ok: true });
+  });
+
+  it('el admin puede todo', () => {
+    const admin = op({ role: 'admin' });
+    for (const spec of Object.values(specs)) expect(checkAccess(spec, admin)).toEqual({ ok: true });
+  });
+});
+
