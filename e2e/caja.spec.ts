@@ -3,6 +3,7 @@
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -47,6 +48,8 @@ const ADMIN_PASSWORD = 'clave-admin-1';
 
 /** Elige al usuario si hay varios y escribe su contraseña, como una persona (despacio, con Enter). */
 const typePassword = async (password: string) => {
+  // Tras abrir la app o elegir usuario, el campo tarda un instante en tener el foco: sin él, las primeras teclas se pierden.
+  await expect(page.getByLabel('Contraseña')).toBeFocused();
   await page.keyboard.type(password, { delay: 60 });
   await page.keyboard.press('Enter');
 };
@@ -303,6 +306,24 @@ test('granel por importe: el importe del renglón es exactamente lo tecleado', a
 
 test('la existencia en 0 se ve en rojo y no impide vender', async () => {
   await expect(page.locator('.ticket-table .line .stock[data-low]')).toHaveCount(4);
+});
+
+test('la fuente de un código no se queda pegada: escanear uno y teclear otro a mano registra escaner y luego teclado', async () => {
+  const input = page.getByLabel('Buscar producto o escanear código');
+  await input.focus();
+  await scan('9999999990001'); // desconocido: no cambia el ticket, pero deja su evento no_encontrado
+  await pausaHumana();
+  await input.pressSequentially('9999999990002', { delay: 80 }); // a mano: lento
+  await input.press('Enter');
+  await expect(total()).toHaveText('$224.50');
+  // Solo lectura de la bitácora; la base la tiene abierta la app (WAL permite leer).
+  const db = new Database(join(dataDir, 'datos', 'tienda.db'), { readonly: true });
+  try {
+    const rows = db.prepare("SELECT code, source FROM ticket_events WHERE type = 'no_encontrado' AND code LIKE '99999999900%' ORDER BY created_at, rowid").all();
+    expect(rows).toEqual([{ code: '9999999990001', source: 'escaner' }, { code: '9999999990002', source: 'teclado' }]);
+  } finally {
+    db.close();
+  }
 });
 
 test('con un diálogo de la venta abierto, escanear no escribe en sus campos y avisa', async () => {
