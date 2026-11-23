@@ -7,6 +7,7 @@
 
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { CASH_MOVEMENT_TYPES, type CashCutSnapshot } from '@pos/core';
 import type { StoredTicket } from '@pos/contracts';
 
 /** Configuración de la tienda y de esta PC (clave → valor). */
@@ -39,7 +40,7 @@ export const operators = sqliteTable('operators', {
   updatedAt: text().notNull(),
 });
 
-/** Caja abierta con su efectivo inicial. Una sola sin cerrar por PC; el corte que la cierra es de la D1. */
+/** Una caja, con su efectivo inicial. Una sola sin cerrar por PC. Al cerrar guarda el contado y la foto del corte (D1). */
 export const cashSessions = sqliteTable(
   'cash_sessions',
   {
@@ -53,8 +54,36 @@ export const cashSessions = sqliteTable(
     closedAt: text(),
     closedBy: text().references(() => operators.id),
     countedCents: integer(),
+    /** Lo esperado al cerrar (foto). Nulo mientras la caja está abierta. */
+    expectedCents: integer(),
+    /** Foto del corte al cerrar (`CashCutSnapshot`, completa). Un cambio posterior no la altera. */
+    cutSummary: text({ mode: 'json' }).$type<CashCutSnapshot>(),
   },
   (t) => [index('cash_sessions_closed_idx').on(t.closedAt)],
+);
+
+/**
+ * Entradas y salidas de efectivo de una caja. Solo se agrega (dos triggers de la migración 0005 lo imponen):
+ * una corrección es un movimiento contrario, nunca una edición.
+ */
+export const cashMovements = sqliteTable(
+  'cash_movements',
+  {
+    id: text().primaryKey(),
+    cashSessionId: text().notNull().references(() => cashSessions.id),
+    type: text({ enum: CASH_MOVEMENT_TYPES }).notNull(),
+    amountCents: integer().notNull(),
+    reason: text().notNull(),
+    operatorId: text().notNull().references(() => operators.id),
+    businessDate: text().notNull(),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    index('cash_movements_session_idx').on(t.cashSessionId, t.createdAt),
+    check('cash_movements_type_ck', sql`${t.type} IN ('entrada', 'salida')`),
+    check('cash_movements_amount_ck', sql`${t.amountCents} > 0`),
+    check('cash_movements_reason_ck', sql`length(${t.reason}) BETWEEN 1 AND 120`),
+  ],
 );
 
 /**

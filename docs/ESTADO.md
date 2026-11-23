@@ -4,7 +4,7 @@
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
 **Último commit en main:** `24c89b9 feat/c1 ticket (#7)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7). C3 mezclada (#8). C2 (pantalla) hecha en la rama `feat/c2-bitacora`, sin mezclar.
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) hecha en la rama `feat/d1-caja`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -114,9 +114,26 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **No implementado a propósito:** el «aviso de bitácora» (alertas), pendiente de la clienta.
   - Falta: probar a mano con `npm run dev`; el CI de Windows; mezclar a `main`.
 
+## Semana D
+
+- **D1 · Caja:** rama `feat/d1-caja`. Hecho:
+  - **Migración `0005_caja`** (sin reconstruir tablas): `cash_movements` (`type` entrada/salida, `amount_cents > 0`, `reason` de 1 a 120, con CHECK en SQL, índice por caja) y dos columnas nuevas en `cash_sessions` con `ADD COLUMN`: `expected_cents` y `cut_summary` (JSON). Dos triggers dejan `cash_movements` solo para agregar (no están en el snapshot de Drizzle; ver `TRAMPAS.md`).
+  - **Funciones puras en `@pos/core`** (`cash.ts`, reescrito; el `CashTotals` viejo con devoluciones, gastos y retiros no lo usaba nadie y se quitó): `buildCashCut`, `redactCashCut`, `withdrawalCheck` (aquí vive el tope de salidas, hoy `MAX_WITHDRAWAL_CENTS = null`), `cashDifference` y los tipos del corte.
+  - **`CorteService`** (`services/corte.ts`): `entrada`/`salida` (idempotentes por `movementId`; la salida se valida contra lo esperado DENTRO de la transacción; `outbox` en la misma), `cut` (sin cerrar), `close`, `printCut`, `history` (máximo 60), `historyDetail` y `reprint`. Canales `cash.entrada`, `cash.salida`, `cash.cut`, `cash.close`, `cash.printCut`, `cash.history`, `cash.historyDetail`, `cash.reprint`.
+  - **Cierre en UNA transacción:** `UPDATE … WHERE closed_at IS NULL` (cerrar dos veces da `CONFLICTO`), foto completa en `cut_summary`, `expected_cents`, `outbox`. Avisa cuántos tickets con renglones quedan abiertos; pasan a la siguiente caja. Tras cerrar, `cash.changed` hace que la app pida «¿Efectivo inicial en caja?» y vender da `CONFLICTO` (las reglas de C1 y C3 ya lo hacían).
+  - **Permisos:** `caja.entrada`, `caja.salida` y `caja.corte`. La ganancia, las «Ventas sin costo registrado» y las ventas por departamento solo van con `reportes.ver`; main las manda en `null` (en `cash.cut`, en el cierre, en el historial y en lo que se imprime). La foto guarda todo.
+  - **Impresión:** `Printer.printCashCut`; `NullPrinter` avisa «Impresora no configurada» y un fallo al imprimir nunca deshace el cierre. Se conecta en la F1 de la semana F.
+  - **Costo 0 = sin costo:** `CatalogService.create/update` guardan 0 como `null` (igual que el importador) y avisan «sin costo».
+  - **Ventana:** F7 y F8 en Venta (`MovimientoDialog`; el error de main se ve dentro del diálogo). La pestaña «Corte» (solo con `caja.corte`) muestra el efectivo, los movimientos y, con `reportes.ver`, departamentos, ganancia y ventas sin costo. «Cerrar corte» va en dos pasos: «Revisar» (main calcula la diferencia) y «Cerrar corte» o «Cerrar e imprimir». «Cortes anteriores» con detalle y «Reimprimir».
+  - Pruebas: 9 en `core` (`cash.test.ts`: esperado con redondeo, cancelada, ganancia con y sin costo, departamentos y comunes, redacción, regla de salida), 32 en `corte.test.ts` (movimientos, permisos, corte con ventas reales, redondeo forzado en la base, foto que no cambia, cierre atómico con falla a medias, tickets abiertos, `CONFLICTO` al vender tras cerrar, redacción en cut/close/historial/impresión, límite del historial, triggers y CHECK) y 1 en `catalog.test.ts` (costo 0). E2e nueva al final de `caja.spec.ts`: cierra la caja que dejaron las pruebas, abre con $500, vende, F7 $100, F8 (una salida de $9,999 se rechaza en el diálogo; una de $50 pasa), el corte muestra $500.00 / $100.00 / $18.50 / $50.00 / $568.50, cierra con $560 (faltan $8.50) y la app vuelve a pedir el efectivo inicial; luego se ve en «Cortes anteriores».
+  - **Pendientes de la clienta:** tope de salidas (`withdrawalCheck`) y fondo de caja y turnos (por ahora una caja por PC hasta que alguien la cierre).
+  - **Para la D2 (pendiente):** cancelar o devolver una venta de una caja **ya cerrada** genera una salida en la caja abierta actual; si la venta es de la caja abierta, solo se excluye (`status 'cancelada'`). El corte ya ignora las `cancelada`. Ver `REGLAS-NEGOCIO.md`.
+  - **Nota:** las e2e usan el build de `out/`; con `npx playwright test` solo hay que correr antes `npm run build -w @pos/desktop` (o usar `npm run test:e2e`). Ver `TRAMPAS.md`.
+  - Falta: probar a mano con `npm run dev` (F7, F8, la salida rechazada, el corte con un cajero sin `reportes.ver`, cerrar y abrir de nuevo); el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (la C2 espera su mezcla). Pendiente de la clienta para la C3: el redondeo (hoy 0).
+Lo que siga en `docs/PLAN.md` (la D1 espera su mezcla; sigue la D2). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
 ### Pendientes para E1
 
@@ -154,7 +171,7 @@ Lo que siga en `docs/PLAN.md` (la C2 espera su mezcla). Pendiente de la clienta 
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló en el CI de Windows (`Sabritas7501`) y no se reproduce en Fedora, ni con la CPU saturada. Causa: el sistema se trababa más de `maxGapMs` a media lectura y el detector la partía en dos. Mitigado en A3 (detector tolera tropiezos de hasta 300 ms y encadena las fotos); otra e2e provoca el tropiezo a propósito. Con la CPU saturada aún falló 1 de 30 por una pausa mayor que 300 ms. Vigilar el CI.
 - Obsoleto desde B1: el inicio de sesión ya no usa `PinPad`. El enrutador del escáner sigue sin intervenir en contraseñas ni en `data-scan="off"`; en Login, `isPasswordScan` decide si lo escrito fue un lector.
 - En la e2e «la sesión y la venta siguen después de cerrar y abrir la app» se vio una vez, en Fedora con `xvfb-run -a`, que la contraseña tecleada tras reiniciar fue rechazada («Te quedan 4 intentos»). Se reprodujo el reinicio 60 veces (30 normal y 30 con la CPU saturada), tecleando en cuanto aparece «Hola, …», y el campo siempre recibió la contraseña completa: no se reproduce. Causa probable: la prueba tecleaba antes de que el campo tuviera el foco. `typePassword` ahora espera `toBeFocused()`. Si vuelve a fallar, investigar el detector en Login.
-- Un turno nuevo no cierra la caja anterior: `cash_sessions` solo se abre en B1. El corte que la cierra es de D1; mientras tanto la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app.
+- Un turno nuevo no cierra la caja anterior: la caja la cierra el corte (D1). Mientras nadie la cierre, la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app (una caja por PC; fondo de caja y turnos, pendientes de la clienta).
 - La pausa mayor que 300 ms a media lectura (`maxStallMs`) sigue sin tolerarse a propósito.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.
 - En Fedora, `datos/` y `respaldos/` quedan con permisos 755 y `tienda.db` con 644. Para F2: carpetas 0700 y archivos 0600.

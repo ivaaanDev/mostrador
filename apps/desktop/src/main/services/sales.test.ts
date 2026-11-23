@@ -409,7 +409,7 @@ describe('impresión', () => {
   it('con impresora, imprime el ticket una vez; si falla, la venta queda y vuelve un aviso', async () => {
     const receipts: SaleReceipt[] = [];
     let fail = false;
-    printer = { configured: true, printSale: async (r) => { if (fail) throw new Error('sin papel'); receipts.push(r); } };
+    printer = { configured: true, printSale: async (r) => { if (fail) throw new Error('sin papel'); receipts.push(r); }, printCashCut: async () => undefined };
     rebuild();
     seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850 });
 

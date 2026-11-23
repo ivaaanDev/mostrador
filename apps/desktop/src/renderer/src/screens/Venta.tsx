@@ -9,7 +9,7 @@
 //   - Ventanas emergentes propias, nunca alert/confirm.
 
 import { useEffect, useRef, useState } from 'react';
-import { SHORTCUTS, can, formatMXN, formatQty, shortcutLabel } from '@pos/core';
+import { can, formatMXN, formatQty, shortcutLabel } from '@pos/core';
 import type { CurrentOperator, ProductSummary, SaleResult, TicketLine, TicketState } from '@pos/contracts';
 import { Button, ConfirmDialog, TextField } from '@pos/ui';
 import { call, errorMessage, onEvent } from '../lib/ipc';
@@ -17,12 +17,14 @@ import { useScanHandler, useWasScanned } from '../lib/scanner';
 import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
 import { CobroDialog } from './CobroDialog';
+import { MovimientoDialog } from './MovimientoDialog';
 import { BuscarDialog, ComunDialog, GranelDialog, VariosDialog, type GranelAnswer } from './VentaDialogs';
 
 type Source = 'escaner' | 'busqueda' | 'teclado';
 type Dialog =
   | { kind: 'varios' }
   | { kind: 'comun' }
+  | { kind: 'movimiento'; type: 'entrada' | 'salida' }
   | { kind: 'buscar'; initial: string }
   | { kind: 'granel'; product: ProductSummary; source: Source };
 
@@ -126,8 +128,6 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   });
 
   // Atajos de la venta (mapa de @pos/core). Enter no pasa por aquí: lo maneja el buscador o el escáner.
-  const soon = (label: string) => () => toast.show(`${label}: todavía no está disponible.`);
-  const v = SHORTCUTS.venta;
   const startPayment = () => {
     if (!state?.active.lines.length) { toast.show('El ticket está vacío: no hay nada que cobrar.'); return; }
     setPayOpen(true);
@@ -143,6 +143,11 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
     if (!can(operator, 'venta.articuloComun')) { toast.show('Tu usuario no tiene permiso para vender un artículo común.', 'error'); return; }
     setDialog({ kind: 'comun' });
   };
+  const openMovement = (type: 'entrada' | 'salida') => {
+    const permission = type === 'entrada' ? 'caja.entrada' : 'caja.salida';
+    if (!can(operator, permission)) { toast.show(`Tu usuario no tiene permiso para registrar ${type === 'entrada' ? 'entradas' : 'salidas'} de efectivo.`, 'error'); return; }
+    setDialog({ kind: 'movimiento', type });
+  };
   useShortcuts('venta', {
     buscar: focusSearch,
     mayoreo: () => withSelected((lineId) => call('ticket.toggleWholesale', { lineId })),
@@ -156,8 +161,8 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
     renglonSiguiente: () => moveSelection(1),
     cambiarTicket: () => run(call('ticket.switch', {})),
     pendiente: () => run(call('ticket.park')),
-    entradas: soon(v.entradas.label),
-    salidas: soon(v.salidas.label),
+    entradas: () => openMovement('entrada'),
+    salidas: () => openMovement('salida'),
   });
 
   // Teclear con el foco en un botón regresa al buscador.
@@ -308,6 +313,18 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
         </footer>
       </aside>
 
+      {dialog?.kind === 'movimiento' ? (
+        <MovimientoDialog
+          type={dialog.type}
+          onClose={closeDialog}
+          onDone={(r) => {
+            const { type } = dialog;
+            setDialog(null);
+            toast.show(`${type === 'entrada' ? 'Entrada' : 'Salida'} registrada: ${formatMXN(r.movement.amountCents)}. En caja debe haber ${formatMXN(r.expectedCents)}.`);
+            focusSearch();
+          }}
+        />
+      ) : null}
       {dialog?.kind === 'varios' ? (
         <VariosDialog onClose={closeDialog} onAccept={(qty) => { setPending(qty); closeDialog(); }} />
       ) : null}

@@ -33,6 +33,16 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
       run: ({ openingCents }) => s.cash.open(openingCents, s.auth.current()?.id ?? ''),
     },
 
+    'cash.entrada': { permission: 'caja.entrada', run: (input) => s.corte.entrada(input) },
+    'cash.salida': { permission: 'caja.salida', run: (input) => s.corte.salida(input) },
+    // El servicio redacta ganancia, departamentos y ventas sin costo si falta `reportes.ver`.
+    'cash.cut': { permission: 'caja.corte', run: ({ countedCents }) => s.corte.cut(countedCents) },
+    'cash.close': { permission: 'caja.corte', run: ({ countedCents, print }) => s.corte.close(countedCents, print) },
+    'cash.printCut': { permission: 'caja.corte', run: () => s.corte.printCut() },
+    'cash.history': { permission: 'caja.corte', run: ({ limit }) => s.corte.history(limit) },
+    'cash.historyDetail': { permission: 'caja.corte', run: ({ sessionId }) => s.corte.historyDetail(sessionId) },
+    'cash.reprint': { permission: 'caja.corte', run: ({ sessionId }) => s.corte.reprint(sessionId) },
+
     'users.list': { permission: 'admin.usuarios', run: () => s.users.list() },
     'users.create': { permission: 'admin.usuarios', run: (input) => s.users.create(input) },
     'users.update': { permission: 'admin.usuarios', run: (input) => s.users.update(input) },
