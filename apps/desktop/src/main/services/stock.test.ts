@@ -95,3 +95,12 @@ describe('solo se agrega', () => {
     expect(() => t.sqlite.prepare('UPDATE products SET price_cents = -1 WHERE id = ?').run(productId)).toThrow(/CHECK/);
   });
 });
+
+describe('recordMovement con id', () => {
+  it('usa el id que recibe como id del movimiento y de su fila en outbox', () => {
+    const id = crypto.randomUUID();
+    const row = t.db.transaction((tx) => recordMovement(tx, { id, productId, type: 'entrada', qty: 2, operatorId }));
+    expect(row.id).toBe(id);
+    expect(t.db.select().from(outbox).all().some((o) => o.entityId === id)).toBe(true);
+  });
+});

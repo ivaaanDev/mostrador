@@ -75,6 +75,11 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'departments.update': { permission: 'inventario.editar', run: ({ id, name }) => s.catalog.renameDepartment(id, name) },
     'departments.setActive': { permission: 'inventario.editar', run: ({ id, active }) => s.catalog.setDepartmentActive(id, active) },
 
+    // Inventario (D3). No exige caja abierta. El servicio revisa sesión y permiso por su cuenta.
+    'inventory.add': { permission: 'inventario.ajustar', run: (input) => s.inventory.addStock(input) },
+    'inventory.count': { permission: 'inventario.ajustar', run: (input) => s.inventory.countAdjust(input) },
+    'inventory.low': { permission: 'inventario.ver', run: ({ departmentId }) => s.inventory.lowStock({ departmentId }) },
+
     'import.pick': {
       permission: 'inventario.importar',
       run: async () => {

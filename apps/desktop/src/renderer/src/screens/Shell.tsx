@@ -9,12 +9,13 @@ import { useToast } from '../lib/toast';
 import { Bitacora } from './Bitacora';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
+import { Inventario } from './Inventario';
 import { Productos } from './Productos';
 import { Ventas } from './Ventas';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'ventas' | 'productos' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
+type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash } = useAppState();
@@ -26,6 +27,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
     { id: 'ventas', label: g.ventasDelDia.label, key: shortcutLabel('global', 'ventasDelDia'), visible: can(operator, 'venta.verDelDia') },
     { id: 'productos', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
+    { id: 'inventario', label: g.inventario.label, key: shortcutLabel('global', 'inventario'), visible: can(operator, 'inventario.ajustar') },
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: can(operator, 'caja.corte') },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
@@ -39,7 +41,10 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
       if (can(operator, 'inventario.ver')) setView('productos');
       else toast.show('Tu usuario no tiene permiso para entrar a Productos.', 'error');
     },
-    inventario: () => toast.show(`${g.inventario.label}: todavía no está disponible.`),
+    inventario: () => {
+      if (can(operator, 'inventario.ajustar')) setView('inventario');
+      else toast.show('Tu usuario no tiene permiso para entrar a Inventario.', 'error');
+    },
     ...(info.diagnostics ? { diagnostico: () => setView('diagnostico') } : {}),
   });
 
@@ -73,6 +78,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'venta' ? <Venta operator={operator} /> : null}
         {view === 'ventas' && can(operator, 'venta.verDelDia') ? <Ventas operator={operator} /> : null}
         {view === 'productos' && can(operator, 'inventario.ver') ? <Productos operator={operator} /> : null}
+        {view === 'inventario' && can(operator, 'inventario.ajustar') ? <Inventario operator={operator} /> : null}
         {view === 'caja' ? <Caja operator={operator} /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}

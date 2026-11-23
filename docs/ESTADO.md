@@ -4,7 +4,7 @@
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
 **Último commit en main:** `ca31b1c feat(d1): caja con entradas, salidas, corte y cierre (#10)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) hecha en la rama `feat/d2-ventas`, sin mezclar.
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) hecha en la rama `feat/d3-inventario`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -144,9 +144,20 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pendientes de la clienta:** el tope de salidas sigue aislado en `withdrawalCheck` (el reembolso solo exige no pasar del efectivo esperado); ¿se regresa efectivo o se cambia por otro producto? (hoy solo efectivo).
   - Falta: probar a mano con `npm run dev` (devolver, cancelar, reimprimir, venta de una caja cerrada); el CI de Windows; mezclar a `main`.
 
+- **D3 · Inventario:** rama `feat/d3-inventario`. Hecho:
+  - **Sin migración.** `recordMovement` (`services/stock.ts`) ganó `id?` opcional: el `movementId` de la ventana es el id del movimiento (PK de `stock_movements`), y de ahí sale la idempotencia. Quien no lo pasa se comporta igual que antes.
+  - **`InventoryService`** (`services/inventory.ts`; canales `inventory.add`, `inventory.count`, `inventory.low`): **no exige caja abierta** (no mueve efectivo), solo sesión y permiso (`inventario.ajustar` para escribir, `inventario.ver` para los bajos).
+    - `addStock`: `recordMovement('entrada', +qty, costo)` y, si hay costo > 0, actualiza `products.cost_cents` (último costo) y escribe el producto en `outbox` (`CatalogService.setLastCostIn`), todo en una transacción. Costo 0 = `null` y no pisa el costo anterior. Granel: main recibe gramos y el costo es por kilo.
+    - `countAdjust`: recibe la existencia CONTADA y un motivo (1–120); main calcula la diferencia contra `stock_qty` dentro de la transacción y registra `ajuste`. Diferencia 0 → `VALIDACION` «La existencia ya es esa.»; conteo negativo → `VALIDACION`. Se revisa el `movementId` ANTES de calcular: un reintento responde el movimiento original aunque la existencia haya cambiado. Mismo id con otro producto o tipo → `CONFLICTO`.
+    - `lowStock`: activos con `min_stock > 0` y `stock_qty <= min_stock`, por lo que falta, con filtro por departamento. Solo lectura.
+  - **Ventana:** F4 abre «Inventario» (con `inventario.ajustar`; sin permiso, aviso). El atajo no cambió en `@pos/core`. Buscar o escanear un producto, «Agregar» (piezas o kilos, costo opcional), «Contar» (piezas o kilos contados y motivo) y la tabla «Productos bajos». `movementId` nace al abrir cada diálogo.
+  - Pruebas: 20 en `inventory.test.ts` (entrada con existencia y último costo, granel, costo 0, atómico, caja cerrada, mismo `movementId`, conteo + y −, diferencia 0, conteo negativo, bajos que incluye y excluye, filtro, permisos), 1 en `stock.test.ts` (`id` explícito). E2e nuevas al final de `caja.spec.ts`: F4 → agregar 10 piezas con costo → Productos muestra existencia y costo; conteo (diferencia 0 rechazada en el diálogo) y producto bajo en la lista; recorrido de cambio de unidad (ajuste a 0 → cambiar unidad en Productos → ajuste a lo contado en kilos), que funciona sin código especial; y F4 del cajero con aviso.
+  - Sin el reporte de movimientos (recortado).
+  - Falta: probar a mano con `npm run dev` (escáner en Inventario, granel); el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (la D2 espera su mezcla; sigue la D3). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
+Lo que siga en `docs/PLAN.md` (la D3 espera su mezcla). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
 ### Pendientes para E1
 
