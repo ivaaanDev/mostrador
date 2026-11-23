@@ -3,7 +3,7 @@
 // siempre los decide main con la base de datos.
 
 import { z } from 'zod';
-import type { PriceMode, Role, TicketUnit } from '@pos/core';
+import type { BitacoraReport, PriceMode, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
@@ -410,6 +410,12 @@ export const contract = {
     paidCents: Cents,
     notes: z.string().trim().max(200, 'Las notas son de hasta 200 letras.').nullable(),
     print: z.boolean(),
+  })),
+
+  /** «Escaneado y no cobrado»: solo lectura, calculado en main desde `ticket_events`. `date` es la fecha de negocio. */
+  'bitacora.report': channel<BitacoraReport>()(z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha no es válida.'),
+    operatorId: Id.nullable(),
   })),
 
   'devices.status': channel<DevicesStatus>()(Empty),

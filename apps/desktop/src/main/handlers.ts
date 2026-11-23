@@ -79,7 +79,14 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'import.apply': { permission: 'inventario.importar', run: ({ fileId }) => s.inventoryImport.apply(fileId) },
 
     // El servicio de tickets revisa permiso y caja abierta por su cuenta; el permiso del canal es la primera barrera.
-    'ticket.get': { run: () => s.ticket.get() },
+    'ticket.get': {
+      run: async () => {
+        // Solo en pruebas (con POS_DATA_DIR): las e2e retrasan la respuesta para probar la pantalla «Cargando la venta…».
+        const delay = process.env['POS_DATA_DIR'] ? (globalThis as { __posTicketGetDelayMs?: number }).__posTicketGetDelayMs : undefined;
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        return s.ticket.get();
+      },
+    },
     'ticket.addBarcode': { permission: 'venta.cobrar', run: ({ code, source, qty }) => s.ticket.addBarcode(code, source, qty) },
     'ticket.addProduct': { permission: 'venta.cobrar', run: (input) => s.ticket.addProduct(input) },
     'ticket.addCommon': { permission: 'venta.articuloComun', run: (input) => s.ticket.addCommon(input) },
@@ -94,6 +101,7 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
 
     // El servicio revisa sesión, permiso y caja abierta por su cuenta; main recalcula el total desde el ticket guardado.
     'sales.charge': { permission: 'venta.cobrar', run: (input) => s.sales.charge(input) },
+    'bitacora.report': { permission: 'reportes.bitacora', run: ({ date, operatorId }) => s.bitacora.report(date, operatorId) },
 
     'devices.status': { auth: 'publico', run: () => s.devices.status() },
     'devices.reportTestScan': { run: ({ code, avgGapMs }) => s.devices.reportTestScan(code, avgGapMs) },

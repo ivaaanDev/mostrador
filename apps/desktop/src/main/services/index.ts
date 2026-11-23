@@ -12,6 +12,7 @@ import { Updater } from '../updater';
 import { createAudit, type Audit } from './audit';
 import { AuthService } from './auth';
 import { BackupService } from './backup';
+import { BitacoraService } from './bitacora';
 import { CashService } from './cash';
 import { CatalogService } from './catalog';
 import { ImportService } from './import';
@@ -34,6 +35,7 @@ export interface AppServices {
   readonly inventoryImport: ImportService;
   readonly ticket: TicketService;
   readonly sales: SalesService;
+  readonly bitacora: BitacoraService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
@@ -65,6 +67,7 @@ export function createServices(deps: {
     deps.db, audit, auth, cash, ticket, new NullPrinter(), () => settings.get('device_id'),
     (state) => deps.emit('ticket.changed', state),
   );
+  const bitacora = new BitacoraService(deps.db, auth);
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
@@ -80,6 +83,7 @@ export function createServices(deps: {
     inventoryImport,
     ticket,
     sales,
+    bitacora,
     devices,
     updater,
     backup,

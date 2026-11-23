@@ -4,7 +4,7 @@
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
 **Último commit en main:** `24c89b9 feat/c1 ticket (#7)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7). C3 hecha en la rama `feat/c3-cobro`, sin mezclar.
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7). C3 mezclada (#8). C2 (pantalla) hecha en la rama `feat/c2-bitacora`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -105,9 +105,18 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Decisión:** `venta.cobrar` es «siempre» del cajero, así que su `SIN_PERMISO` en el servicio es solo respaldo y no tiene prueba que lo fuerce (ver `TRAMPAS.md`).
   - Falta: probar a mano con `npm run dev` (F12, F1/F2/F4/Esc, foco tras cobrar, escáner con el cobro abierto); el CI de Windows; mezclar a `main`.
 
+- **C2 · Pantalla «Escaneado y no cobrado»:** rama `feat/c2-bitacora`. Hecho:
+  - **Canal `bitacora.report`** (`reportes.bitacora`, solo admin; el cajero recibe `SIN_PERMISO`). `BitacoraService` (`services/bitacora.ts`) solo lee `ticket_events` (sin migración, sin escrituras) y `buildBitacoraReport` (`@pos/core`, `bitacora.ts`, pura) agrupa y suma. La ventana (`screens/Bitacora.tsx`, pestaña «Bitácora» en Shell, sin tecla) no suma nada.
+  - **No cobrado:** eventos `borrado`, `cantidad` con cantidad negativa y `ticket_eliminado`, por día de negocio (México) y usuario. Fila: hora, usuario, «Ticket N» (orden del primer evento del día), producto, cantidad, importe y tipo. Totales por usuario y del día. Lo cobrado no aparece.
+  - **Aparte, sin sumar al no cobrado:** conteo de códigos no encontrados; «Tickets abiertos ahora» (solo al consultar hoy; todos los abiertos aunque hayan empezado ayer, con inicio, usuario, renglones y total actual = suma de todos sus eventos); «Cambios a mayoreo» (hora, usuario, producto, precio anterior, nuevo y diferencia en el importe del renglón, con total propio).
+  - Pruebas: 9 en `bitacora.test.ts` (totales exactos con todo tipo de eventos, filtros por usuario y por día cerca de medianoche UTC, abierto de ayer sale hoy y no ayer, mayoreo ida y vuelta, `SIN_PERMISO`/`SIN_SESION`, no escribe) y 1 e2e (escanear, borrar un renglón y cobrar el resto: la pantalla suma una sola fila; el cajero ni ve la pestaña ni consulta el canal).
+  - **Arreglo del escáner (visto en el CI de Windows):** si el buscador tomaba el foco a media lectura (Venta termina de cargar justo después de volver a ella), el campo solo recibía el final del código y la lectura se perdía. Ahora el enrutador (`lib/scanner.tsx`, `stripCodeTail`) detecta que el campo no termina con el código leído, deshace los restos y entrega la lectura entera a la pantalla. E2e: el foco pasa al buscador a media lectura y volver a Venta con una lectura inmediata (6 veces). No se reprodujo con la CPU saturada en Fedora; se reprodujo forzando el cambio de foco.
+  - **No implementado a propósito:** el «aviso de bitácora» (alertas), pendiente de la clienta.
+  - Falta: probar a mano con `npm run dev`; el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-La pantalla «Escaneado y no cobrado» de la C2 y lo que siga en `docs/PLAN.md`. Pendiente de la clienta para la C3: el redondeo (hoy 0).
+Lo que siga en `docs/PLAN.md` (la C2 espera su mezcla). Pendiente de la clienta para la C3: el redondeo (hoy 0).
 
 ### Pendientes para E1
 

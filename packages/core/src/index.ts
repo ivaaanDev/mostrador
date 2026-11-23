@@ -10,3 +10,4 @@ export * from './shortcuts';
 export * from './ticket';
 export * from './sale';
 export * from './import';
+export * from './bitacora';

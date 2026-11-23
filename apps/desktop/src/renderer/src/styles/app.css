@@ -166,3 +166,11 @@ body { overflow: hidden; }
 .chip { display: inline-flex; align-items: center; gap: var(--pos-space-2); padding: 2px var(--pos-space-2); border-radius: var(--pos-radius-s); background: var(--pos-primary-soft); font-variant-numeric: tabular-nums; }
 .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: var(--pos-text-md); line-height: 1; }
 
+
+/* ------------------------------------------------------------ bitácora */
+
+.bitacora-section { display: grid; gap: var(--pos-space-3); }
+.bitacora-section h2 { font-size: var(--pos-text-lg); }
+.bitacora-total { margin: 0; }
+.bitacora-open { display: grid; gap: var(--pos-space-1); padding: var(--pos-space-3); background: var(--pos-surface); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); }
+.bitacora-open ul { margin: 0; padding-left: var(--pos-space-4); }

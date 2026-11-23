@@ -42,6 +42,7 @@ export const CHANNELS = [
   'ticket.switch',
   'ticket.delete',
   'sales.charge',
+  'bitacora.report',
   'devices.status',
   'devices.reportTestScan',
   'updates.status',
