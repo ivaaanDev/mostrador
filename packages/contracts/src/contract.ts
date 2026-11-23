@@ -265,6 +265,22 @@ export type AddBarcodeResult =
 
 const Qty = z.number().int().min(1).max(9_999);
 
+// ---------------------------------------------------------------- cobro
+
+/** Lo que devuelve un cobro. Si la venta ya existía (mismo `saleId`), es la misma respuesta y no se imprime de nuevo. */
+export interface SaleResult {
+  readonly saleId: string;
+  readonly folio: number;
+  readonly totalCents: number;
+  readonly roundingCents: number;
+  readonly paidCents: number;
+  readonly changeCents: number;
+  /** Aviso al intentar imprimir (por ejemplo «Impresora no configurada»); null si no se pidió imprimir o salió bien. */
+  readonly printWarning: string | null;
+  /** Los tickets después de cobrar: el activo ya es uno nuevo y vacío. */
+  readonly state: TicketState;
+}
+
 export type DeviceState = 'sin-probar' | 'listo' | 'sin-configurar' | 'desconectado' | 'error';
 
 export interface DeviceStatus {
@@ -383,6 +399,18 @@ export const contract = {
   'ticket.switch': channel<TicketState>()(z.object({ ticketId: Id.optional() })),
   /** Elimina el ticket activo sin cobrar. */
   'ticket.delete': channel<TicketState>()(Empty),
+
+  /**
+   * Cobra el ticket en efectivo. La ventana manda solo identificadores y lo que pagó el cliente; main recalcula el total.
+   * `saleId` nace al abrir el diálogo de cobro: repetir la llamada con el mismo id no duplica la venta.
+   */
+  'sales.charge': channel<SaleResult>()(z.object({
+    ticketId: Id,
+    saleId: Id,
+    paidCents: Cents,
+    notes: z.string().trim().max(200, 'Las notas son de hasta 200 letras.').nullable(),
+    print: z.boolean(),
+  })),
 
   'devices.status': channel<DevicesStatus>()(Empty),
   'devices.reportTestScan': channel<DevicesStatus>()(z.object({

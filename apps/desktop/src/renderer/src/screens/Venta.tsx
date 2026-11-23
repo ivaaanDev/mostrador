@@ -5,16 +5,18 @@
 //   - Varios (Ins): la cantidad se teclea antes de escanear o buscar y vale solo para el siguiente producto.
 //   - «+» y «−» con el buscador vacío; con texto se escriben (lo resuelve `useShortcuts`).
 //   - Existencia 0 o negativa se marca en rojo y se vende igual.
+//   - Cobrar (F12): diálogo de cobro en efectivo; tras cobrar, «Cambio» queda en el panel sin robar el foco.
 //   - Ventanas emergentes propias, nunca alert/confirm.
 
 import { useEffect, useRef, useState } from 'react';
 import { SHORTCUTS, can, formatMXN, formatQty, shortcutLabel } from '@pos/core';
-import type { CurrentOperator, ProductSummary, TicketLine, TicketState } from '@pos/contracts';
-import { AppDialog, Button, ConfirmDialog, TextField } from '@pos/ui';
+import type { CurrentOperator, ProductSummary, SaleResult, TicketLine, TicketState } from '@pos/contracts';
+import { Button, ConfirmDialog, TextField } from '@pos/ui';
 import { call, errorMessage, onEvent } from '../lib/ipc';
 import { useScanHandler, useWasScanned } from '../lib/scanner';
 import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
+import { CobroDialog } from './CobroDialog';
 import { BuscarDialog, ComunDialog, GranelDialog, VariosDialog, type GranelAnswer } from './VentaDialogs';
 
 type Source = 'escaner' | 'busqueda' | 'teclado';
@@ -41,6 +43,8 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   const [pendingQty, setPendingQty] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
+  /** El cambio de la última venta, a la vista hasta que se empiece otra. */
+  const [lastSale, setLastSale] = useState<{ folio: number; changeCents: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   /** La cantidad de Varios se gasta una sola vez, aunque lleguen dos lecturas seguidas antes de repintar. */
   const pendingRef = useRef<number | null>(null);
@@ -51,6 +55,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   /** Pinta el estado que manda main y selecciona el renglón que cambió (o conserva la selección). */
   const apply = (next: TicketState) => {
     setState(next);
+    if (next.active.lines.length > 0) setLastSale(null); // empezó otra venta
     setSelectedId((prev) => next.lastLineId
       ?? (prev && next.active.lines.some((l) => l.id === prev) ? prev : next.active.lines.at(-1)?.id ?? null));
   };
@@ -123,6 +128,17 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   // Atajos de la venta (mapa de @pos/core). Enter no pasa por aquí: lo maneja el buscador o el escáner.
   const soon = (label: string) => () => toast.show(`${label}: todavía no está disponible.`);
   const v = SHORTCUTS.venta;
+  const startPayment = () => {
+    if (!state?.active.lines.length) { toast.show('El ticket está vacío: no hay nada que cobrar.'); return; }
+    setPayOpen(true);
+  };
+  const paid = (result: SaleResult) => {
+    setPayOpen(false);
+    apply(result.state);
+    setLastSale({ folio: result.folio, changeCents: result.changeCents });
+    if (result.printWarning) toast.show(result.printWarning);
+    focusSearch();
+  };
   const openCommon = () => {
     if (!can(operator, 'venta.articuloComun')) { toast.show('Tu usuario no tiene permiso para vender un artículo común.', 'error'); return; }
     setDialog({ kind: 'comun' });
@@ -130,7 +146,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
   useShortcuts('venta', {
     buscar: focusSearch,
     mayoreo: () => withSelected((lineId) => call('ticket.toggleWholesale', { lineId })),
-    cobrar: () => { if (state?.active.lines.length) setPayOpen(true); },
+    cobrar: startPayment,
     varios: () => setDialog({ kind: 'varios' }),
     articuloComun: openCommon,
     borrarRenglon: () => withSelected((lineId) => call('ticket.removeLine', { lineId })),
@@ -266,6 +282,12 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
           <span className="ticket-total-label">Total</span>
           <span className="ticket-total-amount">{formatMXN(active.totalCents)}</span>
         </div>
+        {lastSale ? (
+          <div className="sale-change" role="status" aria-label="Cambio de la última venta">
+            <span className="ticket-total-label">Venta {lastSale.folio} cobrada</span>
+            <span className="sale-change-amount">Cambio: {formatMXN(lastSale.changeCents)}</span>
+          </div>
+        ) : null}
         <div className="ticket-actions">
           <Button shortcut={shortcutLabel('venta', 'varios')} onPress={() => setDialog({ kind: 'varios' })}>Varios</Button>
           <Button shortcut={shortcutLabel('venta', 'articuloComun')} onPress={openCommon}>Artículo común</Button>
@@ -282,7 +304,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
           <Button variant="ghost" onPress={() => (lines.length ? setConfirmDelete(true) : run(call('ticket.delete')))}>Eliminar ticket</Button>
         </div>
         <footer className="ticket-foot">
-          <Button variant="primary" size="lg" shortcut={shortcutLabel('venta', 'cobrar')} isDisabled={!lines.length} onPress={() => setPayOpen(true)}>Cobrar</Button>
+          <Button variant="primary" size="lg" shortcut={shortcutLabel('venta', 'cobrar')} isDisabled={!lines.length} onPress={startPayment}>Cobrar</Button>
         </footer>
       </aside>
 
@@ -324,15 +346,14 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
         onConfirm={() => { setConfirmDelete(false); run(call('ticket.delete')).finally(focusSearch); }}
       />
 
-      <AppDialog
-        title="Cobrar"
-        isOpen={payOpen}
-        onOpenChange={setPayOpen}
-        actions={<Button variant="primary" onPress={() => setPayOpen(false)} autoFocus>Entendido</Button>}
-      >
-        <p>El cobro (efectivo con cambio) es la tarea C3 del plan.</p>
-        <p className="muted">Esta ventana existe para probar que el foco regresa al buscador al cerrarla.</p>
-      </AppDialog>
+      {payOpen ? (
+        <CobroDialog
+          ticketId={active.id}
+          totalCents={active.totalCents}
+          onClose={() => { setPayOpen(false); focusSearch(); }}
+          onDone={paid}
+        />
+      ) : null}
     </div>
   );
 }

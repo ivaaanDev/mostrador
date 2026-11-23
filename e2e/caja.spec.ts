@@ -567,6 +567,114 @@ test('la sesión y la venta siguen después de cerrar y abrir la app', async () 
   await osKey('F5');
 });
 
+// ---------------------------------------------------------------- cobro (C3)
+// Van después de los reinicios: ahí el ticket 1 tiene 4 renglones y el ticket 2, uno. Cobrar los vacía.
+
+const BUSCAR = 'Buscar producto o escanear código';
+const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const money = (cents: number) => MXN.format(cents / 100);
+const toCents = (text: string) => Math.round(Number(text.replace(/[^0-9.-]/g, '')) * 100);
+const cobroDialog = () => page.getByRole('dialog', { name: 'Cobrar' });
+const cambioVenta = () => page.getByRole('status', { name: 'Cambio de la última venta' });
+const tabs = () => page.getByRole('navigation', { name: 'Tickets abiertos' });
+const stockOf = async (code: string) =>
+  ((await invoke('products.byBarcode', { code })) as { data: { stockQty: number } }).data.stockQty;
+const activeLines = async () =>
+  ((await invoke('ticket.get')) as { data: { active: { lines: Array<{ code: string | null; qty: number }> } } }).data.active.lines;
+
+test('F12 y Esc: el ticket queda exactamente igual y no se cobra nada', async () => {
+  await page.getByLabel(BUSCAR).focus();
+  await expect(lineCodes()).toHaveCount(4);
+  const totalBefore = await total().innerText();
+
+  await page.keyboard.press('F12');
+  await expect(cobroDialog()).toBeVisible();
+  await expect(cobroDialog().getByLabel('Pagó con')).toBeFocused();
+  await expect(cobroDialog().getByRole('status', { name: 'Total a cobrar' })).toContainText(totalBefore);
+  await page.keyboard.press('Escape');
+  await expect(cobroDialog()).toHaveCount(0);
+
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA, JABON, CHICHARRON]);
+  await expect(total()).toHaveText(totalBefore);
+  await expect(cambioVenta()).toHaveCount(0);
+  await expect(page.getByLabel(BUSCAR)).toBeFocused();
+});
+
+test('«Pagó con» menor al total no deja cobrar: avisa cuánto falta', async () => {
+  await page.keyboard.press('F12');
+  await cobroDialog().getByLabel('Pagó con').fill('1');
+  await expect(cobroDialog().getByRole('status', { name: 'Cambio' })).toContainText('Falta');
+  await expect(cobroDialog().getByRole('button', { name: /Cobrar sin imprimir/ })).toBeDisabled();
+  await page.keyboard.press('F2'); // no hace nada
+  await expect(cobroDialog()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cobroDialog()).toHaveCount(0);
+  await expect(lineCodes()).toHaveCount(4);
+});
+
+test('vender 3 productos, F12, pagar $500 y F2: cambio correcto, folio 1, ticket vacío, existencia menor y el pendiente sigue', async () => {
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.press('Delete'); // borra el último renglón (chicharrón)
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA, JABON]);
+  const totalCents = toCents(await total().innerText());
+  expect(totalCents).toBeGreaterThan(0);
+  expect(totalCents).toBeLessThan(50_000);
+
+  const sold = await activeLines();
+  const before = await Promise.all(sold.map((l) => stockOf(l.code!)));
+
+  await page.keyboard.press('F12');
+  await expect(cobroDialog()).toBeVisible();
+  await cobroDialog().getByLabel('Pagó con').fill('500');
+  await expect(cobroDialog().getByRole('status', { name: 'Cambio' })).toContainText(`Cambio: ${money(50_000 - totalCents)}`);
+  await page.keyboard.press('F2');
+  await expect(cobroDialog()).toHaveCount(0);
+
+  await expect(cambioVenta()).toContainText('Venta 1 cobrada');
+  await expect(cambioVenta()).toContainText(`Cambio: ${money(50_000 - totalCents)}`);
+  await expect(lineCodes()).toHaveCount(0);
+  await expect(total()).toHaveText('$0.00');
+  await expect(page.getByLabel(BUSCAR)).toBeFocused();
+  // El ticket pendiente sigue ahí, junto al nuevo ticket vacío.
+  await expect(tabs().getByRole('button')).toHaveCount(2);
+  await expect(tabs().getByRole('button', { name: /Ticket 2 · 1 · \$12\.00/ })).toBeVisible();
+
+  const after = await Promise.all(sold.map((l) => stockOf(l.code!)));
+  expect(after).toEqual(before.map((q, i) => q - sold[i]!.qty));
+
+  // En Productos se ve la existencia nueva.
+  await page.keyboard.press('F3');
+  await page.getByLabel('Buscar producto').fill('papitas');
+  await expect(page.getByRole('row', { name: /Papitas fritas/ })).toContainText(`${after[0]} pz`);
+  await page.keyboard.press('F1');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});
+
+test('F12 con el ticket vacío avisa y no abre el diálogo', async () => {
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.press('F12');
+  await expect(aviso()).toContainText('El ticket está vacío: no hay nada que cobrar.');
+  await expect(cobroDialog()).toHaveCount(0);
+});
+
+test('cobrar el ticket pendiente con «Exacto» y F1: folio 2, cambio $0.00 y aviso de impresora', async () => {
+  await osKey('F5');
+  await expect(lineCodes()).toHaveText([AGUA]);
+  await page.keyboard.press('F12');
+  await expect(cobroDialog()).toBeVisible();
+  await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
+  await expect(cobroDialog().getByLabel('Pagó con')).toHaveValue('12.00');
+  await page.keyboard.press('F1');
+  await expect(cobroDialog()).toHaveCount(0);
+
+  await expect(cambioVenta()).toContainText('Venta 2 cobrada');
+  await expect(cambioVenta()).toContainText('Cambio: $0.00');
+  await expect(aviso()).toContainText('Impresora no configurada');
+  await expect(lineCodes()).toHaveCount(0);
+  await expect(tabs()).toHaveCount(0); // ya no hay pendientes
+  await expect(page.getByLabel(BUSCAR)).toBeFocused();
+});
+
 test('el admin da de alta a un cajero; este entra directo (la caja ya está abierta) y debe elegir su contraseña', async () => {
   await page.getByRole('button', { name: /Usuarios/ }).click();
   await page.getByRole('button', { name: 'Nuevo usuario' }).click();

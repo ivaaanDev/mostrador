@@ -92,6 +92,9 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     // Eliminar un ticket con renglones exige `venta.eliminarTicket`; uno vacío se descarta sin permiso (lo revisa el servicio).
     'ticket.delete': { permission: 'venta.cobrar', run: () => s.ticket.deleteActive() },
 
+    // El servicio revisa sesión, permiso y caja abierta por su cuenta; main recalcula el total desde el ticket guardado.
+    'sales.charge': { permission: 'venta.cobrar', run: (input) => s.sales.charge(input) },
+
     'devices.status': { auth: 'publico', run: () => s.devices.status() },
     'devices.reportTestScan': { run: ({ code, avgGapMs }) => s.devices.reportTestScan(code, avgGapMs) },
 
