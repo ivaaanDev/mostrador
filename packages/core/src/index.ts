@@ -8,4 +8,5 @@ export * from './scan-detector';
 export * from './text';
 export * from './shortcuts';
 export * from './ticket';
+export * from './sale';
 export * from './import';

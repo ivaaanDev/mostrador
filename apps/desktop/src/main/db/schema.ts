@@ -225,3 +225,76 @@ export const ticketEvents = sqliteTable(
     index('ticket_events_ticket_idx').on(t.ticketId, t.createdAt),
   ],
 );
+
+export const SALE_STATUSES = ['cobrada', 'cancelada'] as const;
+
+/**
+ * Ventas cobradas. `folio` es consecutivo por PC (`device_id`), sin huecos, calculado dentro de la transacción del cobro.
+ * Lo que se debe es `total_cents + rounding_cents` (el redondeo puede ser negativo; hoy es 0, PENDIENTE de la clienta).
+ * Los CHECK ya contemplan redondeo y `cancelada` (la D2 cancela): cambiarlos después obliga a reconstruir la tabla.
+ * La C3 solo escribe 'cobrada'.
+ */
+export const sales = sqliteTable(
+  'sales',
+  {
+    id: text().primaryKey(),
+    folio: integer().notNull(),
+    deviceId: text().notNull(),
+    /** El ticket (fila de `drafts`) que se cobró. Un ticket se cobra una sola vez. */
+    ticketId: text().notNull(),
+    businessDate: text().notNull(),
+    cashSessionId: text().notNull().references(() => cashSessions.id),
+    operatorId: text().notNull().references(() => operators.id),
+    totalCents: integer().notNull(),
+    roundingCents: integer().notNull().default(0),
+    paidCents: integer().notNull(),
+    changeCents: integer().notNull(),
+    notes: text(),
+    status: text({ enum: SALE_STATUSES }).notNull().default('cobrada'),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    uniqueIndex('sales_device_folio_uq').on(t.deviceId, t.folio),
+    uniqueIndex('sales_ticket_uq').on(t.ticketId),
+    index('sales_business_date_idx').on(t.businessDate),
+    index('sales_cash_session_idx').on(t.cashSessionId),
+    check('sales_total_ck', sql`${t.totalCents} >= 0`),
+    check('sales_status_ck', sql`${t.status} IN ('cobrada', 'cancelada')`),
+    check('sales_paid_ck', sql`${t.paidCents} >= ${t.totalCents} + ${t.roundingCents}`),
+    check('sales_change_ck', sql`${t.changeCents} = ${t.paidCents} - (${t.totalCents} + ${t.roundingCents})`),
+  ],
+);
+
+/**
+ * Renglones de la venta, con precio, modo de precio y costo congelados. `cost_cents` es unitario (por kilo en granel);
+ * `cost_total_cents` es el costo del renglón con el mismo redondeo que el importe (la D1 lo suma para la ganancia).
+ * Ambos son nulos si el producto no tenía costo al cobrar.
+ */
+export const saleLines = sqliteTable(
+  'sale_lines',
+  {
+    id: text().primaryKey(),
+    saleId: text().notNull().references(() => sales.id),
+    position: integer().notNull(),
+    ticketLineId: text().notNull(),
+    /** Nulo en un artículo común. */
+    productId: text().references(() => products.id),
+    code: text(),
+    description: text().notNull(),
+    unit: text({ enum: PRODUCT_UNITS }).notNull(),
+    priceMode: text({ enum: ['menudeo', 'mayoreo'] }).notNull(),
+    unitPriceCents: integer().notNull(),
+    /** Piezas, o gramos si es granel. */
+    qty: integer().notNull(),
+    fixedAmountCents: integer(),
+    discountCents: integer().notNull().default(0),
+    amountCents: integer().notNull(),
+    costCents: integer(),
+    costTotalCents: integer(),
+  },
+  (t) => [
+    uniqueIndex('sale_lines_sale_position_uq').on(t.saleId, t.position),
+    index('sale_lines_product_idx').on(t.productId),
+    check('sale_lines_qty_ck', sql`${t.qty} > 0`),
+  ],
+);

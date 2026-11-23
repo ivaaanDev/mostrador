@@ -41,6 +41,7 @@ export const CHANNELS = [
   'ticket.park',
   'ticket.switch',
   'ticket.delete',
+  'sales.charge',
   'devices.status',
   'devices.reportTestScan',
   'updates.status',

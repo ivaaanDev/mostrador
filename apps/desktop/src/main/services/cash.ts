@@ -10,6 +10,7 @@ import { cashSessions, operators, outbox } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
 import type { Clock } from './auth';
+import type { Tx } from './stock';
 
 export class CashService {
   constructor(
@@ -36,6 +37,12 @@ export class CashService {
       .get();
     const session: CashSession | null = row ?? null;
     return { session };
+  }
+
+  /** El id de la caja abierta, o null. Acepta una transacción para leerlo dentro de ella (el cobro lo guarda en la venta). */
+  openSessionId(q: Db | Tx = this.db): string | null {
+    return q.select({ id: cashSessions.id }).from(cashSessions).where(isNull(cashSessions.closedAt))
+      .orderBy(desc(cashSessions.openedAt)).limit(1).get()?.id ?? null;
   }
 
   isOpen(): boolean {

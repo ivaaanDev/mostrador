@@ -5,6 +5,7 @@ import { can as canDo, type Permission } from '@pos/core';
 import type { EventName, EventPayload, SetupStatus } from '@pos/contracts';
 import type { Db } from '../db';
 import { DeviceManager } from '../devices/manager';
+import { NullPrinter } from '../devices/printer';
 import { PosError } from '../errors';
 import type { Logger } from '../log';
 import { Updater } from '../updater';
@@ -14,6 +15,7 @@ import { BackupService } from './backup';
 import { CashService } from './cash';
 import { CatalogService } from './catalog';
 import { ImportService } from './import';
+import { SalesService } from './sales';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
 import { TicketService } from './ticket';
@@ -31,6 +33,7 @@ export interface AppServices {
   readonly catalog: CatalogService;
   readonly inventoryImport: ImportService;
   readonly ticket: TicketService;
+  readonly sales: SalesService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
@@ -58,6 +61,10 @@ export function createServices(deps: {
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
   const ticket = new TicketService(deps.db, audit, auth, cash, (state) => deps.emit('ticket.changed', state));
+  const sales = new SalesService(
+    deps.db, audit, auth, cash, ticket, new NullPrinter(), () => settings.get('device_id'),
+    (state) => deps.emit('ticket.changed', state),
+  );
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
@@ -72,6 +79,7 @@ export function createServices(deps: {
     catalog,
     inventoryImport,
     ticket,
+    sales,
     devices,
     updater,
     backup,

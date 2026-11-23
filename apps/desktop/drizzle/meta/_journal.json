@@ -29,6 +29,13 @@
       "when": 1795105727254,
       "tag": "0003_ticket_events",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795404503448,
+      "tag": "0004_sales",
+      "breakpoints": true
     }
   ]
 }

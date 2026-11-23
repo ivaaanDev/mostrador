@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `39b44aa feat/b3 importador (#6)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 hecha en la rama `feat/c1-ticket`, sin mezclar.
+**Último commit en main:** `24c89b9 feat/c1 ticket (#7)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7). C3 hecha en la rama `feat/c3-cobro`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -94,9 +94,20 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Decisión:** `ticket.setQuantity` solo recibe delta (no cantidad absoluta), para que dos «+» rápidos no se pisen.
   - Falta: probar a mano con `npm run dev` (granel, F11, F6/F5, escáner real con el diálogo abierto); el CI de Windows; mezclar a `main`. La pantalla «Escaneado y no cobrado» (C2) y el descuento de existencia (C3) no están en esta tarea.
 
+- **C3 · Cobro:** rama `feat/c3-cobro`. Hecho:
+  - **`SalesService.charge`** (`services/sales.ts`, canal `sales.charge`, permiso `venta.cobrar`): recibe `{ticketId, saleId, paidCents, notes, print}`; main recalcula el total desde el ticket guardado (`ticketTotal`). Exige sesión y caja abierta. UNA transacción: `sales`, `sale_lines`, `recordMovement('venta', −cantidad)` por renglón con producto (los comunes no mueven), un evento `cobrado` por renglón en negativo (`TicketService.closeCharged`), `outbox` de todo y borrado del borrador; si era el ticket activo, abre uno nuevo vacío y los pendientes siguen. Si algo falla, no queda nada y el folio no se gasta.
+  - **Idempotencia:** el `saleId` nace al abrir el diálogo. Repetirlo responde la venta existente (sin escribir, sin emitir, sin imprimir); con otro ticket da `CONFLICTO`. Un ticket ya cobrado con otro `saleId` da `NO_ENCONTRADO` (el borrador ya no existe; además `sales_ticket_uq`).
+  - **Migración `0004_sales`:** `sales` (folio único por `device_id`, `rounding_cents`, `status` `cobrada`/`cancelada`, CHECK de pago y cambio con redondeo) y `sale_lines` (precio, modo y costo congelados; `cost_cents` y `cost_total_cents`). Los CHECK ya contemplan la cancelación (D2) y el redondeo para no reconstruir la tabla (ver `TRAMPAS.md`).
+  - **`@pos/core` `sale.ts`:** `amountDueCents` (regla de redondeo aislada, hoy 0; PENDIENTE de la clienta), `canPay`, `changeCents`, `lineCostCents` (mismo redondeo que el importe).
+  - **Impresión:** interfaz `Printer` y `NullPrinter` (`devices/printer.ts`). F1 cobra igual y devuelve `printWarning` «Impresora no configurada»; un fallo al imprimir nunca deshace la venta. Se conecta en la F1 de la semana F.
+  - **Ventana:** `CobroDialog` (total grande, «Pagó con», cambio en vivo, Exacto/$50/$100/$200/$500, notas con F4). Usa el contexto `cobro` del mapa (F1, F2, F4; Esc lo cierra el diálogo; ←/→ no hacen nada porque solo hay efectivo); no se agregaron teclas. Tras cobrar: panel «Cambio: $X» sin robar el foco, ticket nuevo vacío y foco en el buscador. F12 con el ticket vacío avisa.
+  - Pruebas: 31 en `sales.test.ts` (total recalculado con pieza, granel por kilos y por importe, mayoreo y común; doble cobro con el mismo `saleId`; existencia en piezas y gramos; costo congelado y `cost_total_cents`; CHECK con redondeo ≠ 0 y `cancelada`; folios; «pagó con» menor; falla a media transacción; invariante de eventos en ticket cobrado y eliminado; pendientes; caja cerrada; impresión; migración; 50 renglones en menos de 200 ms de mediana) y 8 en `sale.test.ts` (core). E2e nuevas: F12+Esc deja el ticket igual, «pagó con» menor no deja cobrar, vender 3 productos con $500 y F2 (cambio, folio 1, ticket vacío, existencia menor en Productos, pendiente sigue), F12 vacío avisa, y cobrar el pendiente con Exacto y F1 (folio 2, aviso de impresora).
+  - **Decisión:** `venta.cobrar` es «siempre» del cajero, así que su `SIN_PERMISO` en el servicio es solo respaldo y no tiene prueba que lo fuerce (ver `TRAMPAS.md`).
+  - Falta: probar a mano con `npm run dev` (F12, F1/F2/F4/Esc, foco tras cobrar, escáner con el cobro abierto); el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-C3 · Cobro y la pantalla «Escaneado y no cobrado» de la C2, según `docs/PLAN.md`.
+La pantalla «Escaneado y no cobrado» de la C2 y lo que siga en `docs/PLAN.md`. Pendiente de la clienta para la C3: el redondeo (hoy 0).
 
 ### Pendientes para E1
 

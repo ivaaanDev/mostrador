@@ -27,6 +27,13 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Corte:** lo cierra la admin o el cajero.
 - **«+» en el ticket:** con el buscador vacío suma 1 al renglón seleccionado.
 - **Productos sin código:** existen y se buscan por nombre en caja.
+- **Cobro:** solo efectivo. F12 abre el cobro si el ticket tiene renglones. Se escribe «Pagó con» (o un monto rápido: exacto, $50, $100, $200, $500) y no deja cobrar si es menor a lo que se debe. F1 cobra e imprime, F2 cobra sin imprimir, F4 notas y Esc cancela sin tocar el ticket. Main recalcula el total desde el ticket guardado; la ventana nunca manda importes.
+- **Redondeo: PENDIENTE de la clienta.** Hoy no se redondea (el cambio es exacto, en centavos). La regla vive sola en `amountDueCents` (`@pos/core`) y cada venta guarda `rounding_cents` (con signo; lo que se debe es `total + redondeo`).
+- **Venta:** folio consecutivo por PC, sin huecos (se calcula dentro de la transacción del cobro; un cobro rechazado no gasta folio). Cada renglón guarda el precio y el modo de precio con que se vendió, y el **costo del catálogo al momento de cobrar** (`cost_cents`, y `cost_total_cents` con el mismo redondeo que el importe; nulos si el producto no tenía costo; en granel, costo por kilo × gramos / 1000). La D1 suma `cost_total_cents` para la ganancia.
+- **Cobrar baja la existencia** con un movimiento `venta` por cada renglón con producto (gramos en granel). Los artículos comunes no mueven inventario. Se cobra aunque la existencia sea 0 (queda negativa).
+- **Un cobro no se duplica:** el id de la venta nace al abrir el cobro y repetirlo responde la venta que ya existe.
+- **Bitácora del ticket al cobrar:** un evento `cobrado` por renglón, con cantidad e importe en negativo, de modo que todo ticket cerrado (cobrado o eliminado) suma 0 en sus eventos. En esos eventos la fuente es `teclado` **por convención y no significa nada**: la pantalla «Escaneado y no cobrado» (C2) agrupa por tipo, nunca por fuente.
+- **Sin impresora todavía:** F1 cobra igual y avisa «Impresora no configurada».
 - **Granel:** hay una sola báscula, en salchichonería. Quien despacha anota los gramos y en caja se teclean. No es parte del sistema, pero se le puede sugerir algo al cliente (ver abajo).
 - **Una orden con varias personas:** a veces se cobra a varias personas en una sola orden. Es válido y no se cuestiona.
 - **Bitácora de auditoría:** se implementa; los detalles salen de la plática con el cliente.

@@ -100,6 +100,13 @@ body { overflow: hidden; }
 .ticket-total { display: grid; gap: var(--pos-space-1); padding: var(--pos-space-3) var(--pos-space-5) var(--pos-space-4); border-bottom: 1px solid var(--pos-line); }
 .ticket-total-label { font-size: var(--pos-text-sm); font-weight: 650; color: var(--pos-ink-2); }
 .ticket-total-amount { font-size: 56px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.sale-change { display: grid; gap: var(--pos-space-1); padding: var(--pos-space-3) var(--pos-space-5); background: var(--pos-primary-soft); border-bottom: 1px solid var(--pos-line); }
+.sale-change-amount { font-size: var(--pos-text-xl); font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.cobro { display: grid; gap: var(--pos-space-3); min-width: min(520px, 80vw); }
+.cobro-total { display: grid; gap: var(--pos-space-1); }
+.cobro-quick { display: flex; flex-wrap: wrap; gap: var(--pos-space-2); }
+.cobro-change { margin: 0; font-size: var(--pos-text-xl); font-variant-numeric: tabular-nums; }
+.cobro-change[data-short] { color: var(--pos-danger); }
 .ticket-actions { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--pos-space-2); padding: var(--pos-space-4) var(--pos-space-5); overflow-y: auto; }
 .ticket-foot { display: grid; gap: var(--pos-space-2); padding: var(--pos-space-4) var(--pos-space-5); border-top: 1px solid var(--pos-line); background: var(--pos-surface-2); }
 

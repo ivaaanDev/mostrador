@@ -33,14 +33,14 @@ type Q = Db | Tx;
 type EventType = (typeof TICKET_EVENT_TYPES)[number];
 type ProductRow = typeof products.$inferSelect;
 
-interface Ctx {
+export interface TicketCtx {
   readonly actor: CurrentOperator;
   /** ISO en UTC. */
   readonly at: string;
   readonly date: string;
 }
 
-interface OpenTicket {
+export interface OpenTicket {
   readonly id: string;
   readonly data: StoredTicket;
 }
@@ -102,6 +102,37 @@ export class TicketService {
   /** ¿Hay algo escaneado en algún ticket abierto? El actualizador no reinicia la app mientras sea cierto. */
   hasItems(): boolean {
     return this.#openTickets(this.db).some((t) => t.data.lines.length > 0);
+  }
+
+  // ---------------------------------------------------------------- cobro (lo usa SalesService, dentro de SU transacción)
+
+  /** Un ticket abierto por id, o undefined. */
+  openTicket(q: Q, ticketId: string): OpenTicket | undefined {
+    return this.#openTickets(q).find((t) => t.id === ticketId);
+  }
+
+  /**
+   * Cierra un ticket cobrado: un evento `cobrado` por renglón con cantidad e importe en negativo (así todo ticket
+   * cerrado suma 0 en sus eventos), borra su fila y, si era el activo, abre uno nuevo vacío y lo activa.
+   * Los pendientes se quedan. La fuente `teclado` es una convención: en `cobrado` no significa nada.
+   */
+  closeCharged(tx: Tx, ctx: TicketCtx, ticket: OpenTicket): void {
+    for (const line of ticket.data.lines) {
+      this.#event(tx, ctx, {
+        type: 'cobrado', source: 'teclado', ticketId: ticket.id, ...lineFacts(line),
+        qty: -line.qty, amountCents: -lineAmountCents(line),
+      });
+    }
+    const wasActive = this.#activeId(tx) === ticket.id;
+    tx.delete(drafts).where(eq(drafts.id, ticket.id)).run();
+    if (wasActive) this.#create(tx, ctx);
+  }
+
+  /** El estado de los tickets, con el activo de ahora. Para armar la respuesta de un cobro. */
+  activeState(q: Q): TicketState {
+    const active = this.#activeId(q);
+    if (!active) throw new PosError('NO_ENCONTRADO', 'No hay ticket activo.');
+    return this.#state(q, active, null);
   }
 
   // ---------------------------------------------------------------- agregar
@@ -261,7 +292,7 @@ export class TicketService {
   // ---------------------------------------------------------------- intención → transacción → evento
 
   /** Variante que devuelve el estado completo. `fn` devuelve el renglón a seleccionar (o null). */
-  #writeState(permission: Permission | null, fn: (tx: Tx, ctx: Ctx) => string | null): TicketState {
+  #writeState(permission: Permission | null, fn: (tx: Tx, ctx: TicketCtx) => string | null): TicketState {
     return this.#write<null>(permission, (tx, ctx) => ({ value: null, lineId: fn(tx, ctx) })).state!;
   }
 
@@ -272,7 +303,7 @@ export class TicketService {
    */
   #write<V>(
     permission: Permission | null,
-    fn: (tx: Tx, ctx: Ctx) => { value: V; lineId?: string | null; changed?: boolean },
+    fn: (tx: Tx, ctx: TicketCtx) => { value: V; lineId?: string | null; changed?: boolean },
   ): { value: V; state: TicketState | null } {
     const actor = this.#actor();
     if (permission) this.#require(actor, permission);
@@ -303,7 +334,7 @@ export class TicketService {
     return actor;
   }
 
-  #ctx(actor: CurrentOperator): Ctx {
+  #ctx(actor: CurrentOperator): TicketCtx {
     const at = new Date(this.now());
     return { actor, at: at.toISOString(), date: businessDate(at) };
   }
@@ -326,7 +357,7 @@ export class TicketService {
 
   /** Agrega un producto del catálogo al ticket activo y deja su evento. Devuelve el id del renglón. */
   #addProductTo(
-    tx: Tx, ctx: Ctx, active: OpenTicket, product: ProductRow, code: string | null, source: TicketSource,
+    tx: Tx, ctx: TicketCtx, active: OpenTicket, product: ProductRow, code: string | null, source: TicketSource,
     opts: { qty?: number | undefined; grams?: number | undefined; amountCents?: number | undefined },
   ): string {
     const base = {
@@ -374,7 +405,7 @@ export class TicketService {
   }
 
   /** Cada evento se escribe junto a su fila de `outbox`, dentro de la transacción del cambio. */
-  #event(tx: Tx, ctx: Ctx, e: EventInput): void {
+  #event(tx: Tx, ctx: TicketCtx, e: EventInput): void {
     const row = tx.insert(ticketEvents).values({
       id: randomUUID(),
       ticketId: e.ticketId,
@@ -425,7 +456,7 @@ export class TicketService {
     return this.#createRow(tx, operatorId, at, open);
   }
 
-  #create(tx: Tx, ctx: Ctx): OpenTicket {
+  #create(tx: Tx, ctx: TicketCtx): OpenTicket {
     return this.#createRow(tx, ctx.actor.id, ctx.at, this.#openTickets(tx));
   }
 
@@ -437,7 +468,7 @@ export class TicketService {
     return { id, data };
   }
 
-  #save(tx: Tx, ctx: Ctx, active: OpenTicket, lines: readonly TicketLineData[]): void {
+  #save(tx: Tx, ctx: TicketCtx, active: OpenTicket, lines: readonly TicketLineData[]): void {
     const data: StoredTicket = { ...active.data, lines: [...lines] };
     tx.update(drafts).set({ data, operatorId: ctx.actor.id, updatedAt: ctx.at }).where(eq(drafts.id, active.id)).run();
   }
