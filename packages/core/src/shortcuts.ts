@@ -32,6 +32,12 @@ export const SHORTCUTS = {
     cambiarTicket: { key: 'F5', label: 'Cambiar de ticket' },
     pendiente: { key: 'F6', label: 'Pendiente' },
     cobrar: { key: 'F12', label: 'Cobrar' },
+    // «+» lo confirmó la clienta. «−» es una propuesta mientras ella no diga cómo resta cantidad:
+    // cambiar la tecla es cambiar esta línea (ver `Venta.tsx`, `decrementSelected`).
+    sumarUno: { key: '+', label: 'Sumar uno' },
+    restarUno: { key: '-', label: 'Restar uno' },
+    renglonAnterior: { key: 'ArrowUp', label: 'Renglón anterior' },
+    renglonSiguiente: { key: 'ArrowDown', label: 'Renglón siguiente' },
   },
   cobro: {
     cobrarImprimir: { key: 'F1', label: 'Cobrar e imprimir' },
@@ -64,10 +70,12 @@ const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph']);
 export function eventToKey(e: KeyEventLike): string | null {
   if (MODIFIER_KEYS.has(e.key)) return null;
   const name = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  // Un símbolo («+», «?») ya trae el Shift dentro: en un teclado US «+» es Shift+=, en el numérico no hay Shift.
+  const isSymbol = e.key.length === 1 && e.key !== ' ' && !/[\p{L}\p{N}]/u.test(e.key);
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
   if (e.altKey) parts.push('Alt');
-  if (e.shiftKey) parts.push('Shift');
+  if (e.shiftKey && !isSymbol) parts.push('Shift');
   parts.push(name);
   return parts.join('+');
 }
@@ -80,7 +88,7 @@ export function findAction<C extends ShortcutContext>(context: C, key: string): 
 }
 
 const KEY_LABELS: Record<string, string> = {
-  Insert: 'Ins', Delete: 'Supr', Escape: 'Esc', ArrowLeft: '←', ArrowRight: '→',
+  Insert: 'Ins', Delete: 'Supr', Escape: 'Esc', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
 };
 
 /** Texto de la tecla para mostrar («Supr», «Ins», «←»). */

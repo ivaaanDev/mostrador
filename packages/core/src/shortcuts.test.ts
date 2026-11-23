@@ -56,10 +56,24 @@ describe('teclas', () => {
     expect(eventToKey({ key: 'Shift', shiftKey: true })).toBeNull();
   });
 
+  it('«+» y «−» se reconocen con o sin Shift (teclado US, latinoamericano y numérico)', () => {
+    expect(eventToKey({ key: '+', shiftKey: true })).toBe('+');
+    expect(eventToKey({ key: '+' })).toBe('+');
+    expect(eventToKey({ key: '-' })).toBe('-');
+    expect(findAction('venta', eventToKey({ key: '+', shiftKey: true }) ?? '')).toBe('sumarUno');
+    expect(findAction('venta', eventToKey({ key: '+' }) ?? '')).toBe('sumarUno');
+    expect(findAction('venta', '-')).toBe('restarUno');
+    expect(findAction('venta', 'ArrowUp')).toBe('renglonAnterior');
+    expect(findAction('venta', 'ArrowDown')).toBe('renglonSiguiente');
+    // Las letras y los espacios sí conservan Shift.
+    expect(eventToKey({ key: ' ', shiftKey: true })).toBe('Shift+Space');
+  });
+
   it('muestra etiquetas legibles', () => {
     expect(keyLabel('Delete')).toBe('Supr');
     expect(keyLabel('Insert')).toBe('Ins');
     expect(keyLabel('ArrowLeft')).toBe('←');
+    expect(keyLabel('ArrowUp')).toBe('↑');
     expect(shortcutLabel('venta', 'cobrar')).toBe('F12');
   });
 });

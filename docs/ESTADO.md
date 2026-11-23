@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `5a12f4c feat/b1 usuarios (#4)`
-**Semana del plan:** B (9 al 13 de noviembre): usuarios y catálogo. La semana A está terminada.
+**Último commit en main:** `39b44aa feat/b3 importador (#6)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 hecha en la rama `feat/c1-ticket`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -53,7 +53,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - Pruebas: unitarias de contraseña, acceso, auth (bloqueo, vencimiento, reinicio, sesión sin caché, PIN migrado), usuarios (último admin, permisos «nunca», secretos) y caja (fecha de negocio en México); más `isPasswordScan` y el catálogo en `@pos/core`. E2e nuevas: configurar con contraseña y abrir caja con $500.50, escáner en la contraseña, alta de cajero con contraseña temporal, F3 sin permiso, 5 intentos y desbloqueo.
   - Falta: probar a mano con `npm run dev` y una base vieja con PIN. `PinPad` queda en `@pos/ui` sin usarse (se borra en otra tarea).
 
-- **B2 · Catálogo:** rama `feat/b2-catalogo`. Hecho:
+- **B2 · Catálogo:** mezclada (#5). Hecho:
   - **Migración `0002_catalogo`** (sin reconstruir tablas): `departments` (`name_key` único sin acentos), `products`, `product_barcodes` (código texto, único en la tienda), `stock_movements` y los índices. Siembra de los 10 departamentos con UUID fijos (sin `outbox`). Dos triggers dejan `stock_movements` solo para agregar (no están en el snapshot de Drizzle; ver `TRAMPAS.md`). `CHECK` en SQL para precio, costo, mayoreo y mínimo ≥ 0.
   - **`normalizeText`** en `@pos/core` (minúsculas y sin acentos) para `search_text` y `name_key`.
   - **`CatalogService`** (`services/catalog.ts`): búsqueda por prefijo (rango sobre el índice), con `%` en cualquier parte, código exacto primero, máximo 50, sin costo en los resultados; `byBarcode` (solo activos, o también inactivos en Productos); alta, edición y activar o desactivar con `outbox` en la misma transacción; avisos de «sin costo» y «precio menor al costo»; código repetido con el nombre del otro producto; departamentos (alta, renombrar, activar; «Sin departamento» no se desactiva).
@@ -62,9 +62,9 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pantalla Productos (F3)** (`screens/Productos.tsx`, reemplaza al esqueleto `Inventario.tsx`): lista con búsqueda, alta, edición, códigos con chips, activar y desactivar, y diálogo de departamentos. El escáner, con la ventana cerrada, abre la ficha (aunque esté desactivado) o el alta con ese código; con la ventana abierta agrega el código a la lista. La lista muestra el departamento (`departmentId` va en `ProductSummary`, sin costo; el nombre sale de `departments.list`).
   - Pruebas: normalización; catálogo (siembra, búsqueda, `%`, acentos, código, límite de 50, duplicados, avisos, `outbox`, `byBarcode` con inactivos, migración 0002 sobre una base de B1); existencias (`stock_qty` = suma de movimientos, triggers en `sqlite_master`, solo se agrega); permisos del cajero; rendimiento con 5,000 productos (mediana < 50 ms y `EXPLAIN QUERY PLAN` con el índice de `search_text`). E2e: las dos del escáner en inventario pasaron a Productos (campo «Descripción»), alta con dos códigos y búsqueda por «cafe», «%molido» y cada código, código repetido, código tecleado a mano (lento, con Enter), escáner sobre un producto desactivado (abre la ficha, no el alta) y el cajero sin F3 ni canales de edición.
   - Main no deja cambiar la unidad (pieza o granel) si `stock_qty` ≠ 0 (`CatalogService.update`, con prueba).
-  - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos); el CI de Windows; mezclar a `main`.
+  - Falta: probar a mano con `npm run dev` (alta con escáner, editar, desactivar, departamentos).
 
-- **B3 · Importador del CSV:** rama `feat/b3-importador`. Hecho:
+- **B3 · Importador del CSV:** mezclada (#6). Hecho:
   - **Funciones puras en `@pos/core`** (`import/`): lectura Latin-1, TSV con número de renglón, precios con `$` y comas a centavos, existencia con decimales (granel a gramos), `normalizeText` reutilizado. Columnas fijas de Abarrotes PDV; si faltan, el error lista cuáles. Excel binario o `.xlsx` (firmas `D0 CF 11 E0` y `PK`): «Este archivo es de Excel…». `NO_DEPARTMENT_ID` pasó a core (el catálogo lo reexporta).
   - **Departamentos:** los 9 por `name_key` más alias (`jugos y refresco`, `suavisantes`); «3», «0», eliminados, vacíos y desconocidos → «Sin departamento». Prueba de cada nombre y prueba en main de que los UUID de core son los de la migración.
   - **Códigos como texto;** notación científica → aviso, el producto sí se importa. Costo vacío o 0 → «sin costo». Precio 0, precio menor al costo y existencia negativa son avisos.
@@ -74,11 +74,29 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pantalla Productos:** botón «Importar» (solo con el permiso), vista previa con conteos, señales de granel, errores y avisos (máximo 200, con el total) y botón «Importar».
   - Pruebas: 24 en core (parser, números, departamentos, unidad, muestra de 22 renglones en Latin-1), 18 del servicio (vista previa sin escribir, aplicar, reimportar dos veces, tres casos de existencia, rollback total, hash, Excel, columnas) y 1 e2e nueva (más el cajero sin permiso).
   - Con `inv.xls` real (solo local): 3,317 renglones, 58 saltados, 3,259 productos; reimportar deja 0 cambios y 0 movimientos nuevos.
-  - Falta: probar a mano con `npm run dev` y el diálogo nativo en Windows; el CI de Windows; mezclar a `main`.
+  - Falta: probar a mano con `npm run dev` y el diálogo nativo en Windows.
+
+## Semana C
+
+- **C1 · Ticket, con el registro de la C2:** rama `feat/c1-ticket`. Hecho:
+  - **main decide todo.** La ventana manda intenciones (`ticket.addBarcode`, `addProduct`, `addCommon`, `setQuantity`, `removeLine`, `toggleWholesale`, `park`, `switch`, `delete`, `get`) y main calcula renglones, precios e importes y avisa con `ticket.changed`. Se quitó `draft.save`, `draft.get` y `draft.clear`.
+  - **`TicketService`** (`services/ticket.ts`, reemplaza a `draft.ts`): cada intención es una transacción (ticket en `drafts`, evento en `ticket_events` y su fila en `outbox`); si falla algo, no queda ninguna de las tres. Revisa sesión, permiso y caja abierta por su cuenta.
+  - **Funciones puras en `@pos/core`** (`ticket.ts`): pieza, granel por kilos, granel por importe (el importe es exactamente lo tecleado y los gramos se derivan, enteros), mayoreo por renglón, común, «+»/«−», total.
+  - **Precio congelado** al agregar (`retailCents` y `wholesaleCents` van en el renglón). Mayoreo es por renglón y no cambia aunque el catálogo cambie. Escanear de nuevo suma al renglón solo si es pieza, del mismo producto y con el mismo modo de precio; el granel y el común siempre son renglón nuevo.
+  - **Varios tickets abiertos:** cada uno es una fila de `drafts` y el activo vive en `settings` (`ticket_activo`). F6 deja pendiente y abre otro (máximo 10), F5 pasa al siguiente (un ticket vacío que se deja se descarta). Todo sobrevive a reiniciar.
+  - **Migración `0003_ticket_events`:** tabla `ticket_events` con dos triggers (solo se agrega; ver `TRAMPAS.md`) y `DELETE FROM drafts` (los borradores del esqueleto guardaban el código como producto).
+  - **Eventos con signo, pensados para la C2:** `agregado` (positivo), `cantidad` (delta ±1 con su importe), `borrado` (cantidad e importe completos, negativos), `ticket_eliminado` (un evento por renglón), `mayoreo` (precio anterior y nuevo; en importe va la diferencia), `no_encontrado` (en 0). Para cada ticket, la suma de los importes de sus eventos es su total (prueba). `cobrado` lo emitirá la C3. La fuente (`escaner`, `busqueda`, `comun`, `teclado`) distingue una lectura de un código tecleado a mano.
+  - **Pantalla de venta:** columnas código, descripción, precio, cantidad, importe, existencia y descuento (siempre $0.00; aplicarlo queda fuera). Total grande, pestañas de tickets, existencia ≤ 0 en rojo sin bloquear. Diálogos: Varios (Ins), Granel (por kilos o por importe), Artículo común (Ctrl+P) y Buscar producto (Enter con texto que no es un código). Supr con el buscador vacío borra el renglón; con texto borra texto. ↑ y ↓ mueven la selección.
+  - **«+» y «−»** entran al mapa de atajos de `venta` (la prueba de choques pasa). «+» lo confirmó la clienta. **«−» es una propuesta** (exige `venta.borrarRenglon`, no baja de 1, avisa «Usa Supr…»): la tecla está en una línea de `shortcuts.ts`, la función en `Venta.tsx` (`decrementSelected`) y la regla en `core/ticket.ts` (`withQuantityDelta`). En granel no aplica.
+  - **Escáner con un diálogo de la venta abierto:** la lectura no se escribe en sus campos y avisa «Termina o cancela el diálogo antes de escanear.»
+  - **Escáner y atajos de una tecla:** el detector ya contaba la primera tecla como inicio de lectura y habría suprimido «+» y «−». `ScanDetector.isBurst` pide dos teclas rápidas; `useScanBusy` lo usa para teclas de un carácter.
+  - Pruebas: 19 en core (`ticket.test.ts`) más las de atajos y de `isBurst`; 40 del servicio (suma al renglón, «+» deja su evento, precio congelado, permisos, un evento por intención, eventos con signo, falla a media transacción, triggers, varios tickets, migración 0003 y rendimiento: con 50 renglones, la mediana de escanear a `ticket.changed` es menor de 100 ms); e2e: se dan de alta productos por `products.create`, y hay pruebas nuevas de escanear dos productos y uno dos veces, Ins 3, «+» (con y sin texto), granel por importe, existencia en rojo, escáner con el diálogo de granel abierto, Supr, F6 y F5, y reinicio con dos tickets.
+  - **Decisión:** `ticket.setQuantity` solo recibe delta (no cantidad absoluta), para que dos «+» rápidos no se pisen.
+  - Falta: probar a mano con `npm run dev` (granel, F11, F6/F5, escáner real con el diálogo abierto); el CI de Windows; mezclar a `main`. La pantalla «Escaneado y no cobrado» (C2) y el descuento de existencia (C3) no están en esta tarea.
 
 ## Siguiente
 
-Semana C (venta y cobro): C1, según `docs/PLAN.md`.
+C3 · Cobro y la pantalla «Escaneado y no cobrado» de la C2, según `docs/PLAN.md`.
 
 ### Pendientes para E1
 
@@ -99,12 +117,14 @@ Semana C (venta y cobro): C1, según `docs/PLAN.md`.
 
 ## Pendientes de la clienta
 
-- Respaldo de la base de Abarrotes PDV
-- Modelos de escáner, impresora y cajón
-- Usuarios y sus permisos
-- Reglas pendientes: mayoreo, redondeo, fondo de caja, turnos, tope de salidas, aviso de bitácora
+- Modelo de impresora y de escáner (el cajón es manual, de palanca)
+- Cómo resta cantidad en el ticket (la C1 usa «−» mientras tanto)
+- Si el mayoreo tiene cantidad mínima (no está implementada)
+- Fondo de caja y turnos
 - Historial de ventas: migrar o no
+- Respaldo de la base de Abarrotes PDV
 - Laptop: Lenovo IdeaPad Slim 3 15AMN8 (Ryzen 5 7520U, 8 GB, 512 GB), en evaluación
+- Redondeo (lo necesita la C3), tope de salidas (la D1) y aviso de bitácora (la C2)
 
 ## Problemas conocidos
 
@@ -113,6 +133,7 @@ Semana C (venta y cobro): C1, según `docs/PLAN.md`.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló en el CI de Windows (`Sabritas7501`) y no se reproduce en Fedora, ni con la CPU saturada. Causa: el sistema se trababa más de `maxGapMs` a media lectura y el detector la partía en dos. Mitigado en A3 (detector tolera tropiezos de hasta 300 ms y encadena las fotos); otra e2e provoca el tropiezo a propósito. Con la CPU saturada aún falló 1 de 30 por una pausa mayor que 300 ms. Vigilar el CI.
 - Obsoleto desde B1: el inicio de sesión ya no usa `PinPad`. El enrutador del escáner sigue sin intervenir en contraseñas ni en `data-scan="off"`; en Login, `isPasswordScan` decide si lo escrito fue un lector.
+- En la e2e «la sesión y la venta siguen después de cerrar y abrir la app» se vio una vez, en Fedora con `xvfb-run -a`, que la contraseña tecleada tras reiniciar fue rechazada («Te quedan 4 intentos»). Se reprodujo el reinicio 60 veces (30 normal y 30 con la CPU saturada), tecleando en cuanto aparece «Hola, …», y el campo siempre recibió la contraseña completa: no se reproduce. Causa probable: la prueba tecleaba antes de que el campo tuviera el foco. `typePassword` ahora espera `toBeFocused()`. Si vuelve a fallar, investigar el detector en Login.
 - Un turno nuevo no cierra la caja anterior: `cash_sessions` solo se abre en B1. El corte que la cierra es de D1; mientras tanto la caja abierta se comparte entre usuarios y sobrevive a reiniciar la app.
 - La pausa mayor que 300 ms a media lectura (`maxStallMs`) sigue sin tolerarse a propósito.
 - Si `quick_check` no da `ok`, igual se migra. Evaluar no migrar una base dañada.

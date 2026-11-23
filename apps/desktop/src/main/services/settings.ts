@@ -8,7 +8,8 @@ export type SettingKey =
   | 'device_id'
   | 'mode'
   | 'scanner_max_gap_ms'
-  | 'backup_secondary_dir';
+  | 'backup_secondary_dir'
+  | 'ticket_activo';
 
 export interface Settings {
   get(key: SettingKey): string | null;

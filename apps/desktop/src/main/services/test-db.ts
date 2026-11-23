@@ -88,7 +88,7 @@ export async function seedOperator(
 /** Un producto directo en la base (sin pasar por el servicio). Para pruebas de búsqueda, existencias y rendimiento. */
 export function seedProduct(
   db: OpenedDatabase['db'],
-  input: { description: string; barcodes?: string[]; priceCents?: number; costCents?: number | null; unit?: 'pieza' | 'granel'; active?: boolean; departmentId?: string },
+  input: { description: string; barcodes?: string[]; priceCents?: number; wholesalePriceCents?: number | null; stockQty?: number; costCents?: number | null; unit?: 'pieza' | 'granel'; active?: boolean; departmentId?: string },
 ) {
   const at = '2026-11-12T12:00:00.000Z';
   const row = db.insert(products).values({
@@ -99,6 +99,8 @@ export function seedProduct(
     unit: input.unit ?? 'pieza',
     costCents: input.costCents ?? null,
     priceCents: input.priceCents ?? 1000,
+    wholesalePriceCents: input.wholesalePriceCents ?? null,
+    stockQty: input.stockQty ?? 0,
     active: input.active ?? true,
     createdAt: at,
     updatedAt: at,

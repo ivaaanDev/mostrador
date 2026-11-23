@@ -127,6 +127,16 @@ describe('detector de escáner', () => {
     expect(d.key('Enter', t + 8)).toMatchObject({ type: 'scan', code: '7501055300846' });
   });
 
+  it('una tecla suelta («+» de una persona) no es ráfaga; dos o más teclas rápidas sí', () => {
+    const d = new ScanDetector();
+    d.key('+', 1000);
+    expect(d.isReading(1000)).toBe(true); // ya está en el buffer del detector…
+    expect(d.isBurst(1000)).toBe(false); // …pero una sola tecla no es una lectura
+    d.key('7', 1008);
+    expect(d.isBurst(1008)).toBe(true);
+    expect(d.isBurst(1500)).toBe(false); // y la ráfaga se acaba cuando pasa el tiempo
+  });
+
   it('no confunde a una persona tecleando', () => {
     const d = new ScanDetector();
     const { t } = type(d, '7501', 1000, 180);

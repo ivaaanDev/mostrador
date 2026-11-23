@@ -7,7 +7,7 @@
 
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { Draft } from '@pos/contracts';
+import type { StoredTicket } from '@pos/contracts';
 
 /** Configuración de la tienda y de esta PC (clave → valor). */
 export const settings = sqliteTable('settings', {
@@ -57,11 +57,14 @@ export const cashSessions = sqliteTable(
   (t) => [index('cash_sessions_closed_idx').on(t.closedAt)],
 );
 
-/** Venta en curso. Se guarda en cada cambio: una caída o un cierre no la pierden. */
+/**
+ * Un ticket abierto (la venta en curso o un pendiente). El `id` es el UUID del ticket y queda igual hasta
+ * que se cobra o se elimina. Se guarda en cada cambio: una caída o un cierre no lo pierden.
+ */
 export const drafts = sqliteTable('drafts', {
   id: text().primaryKey(),
   operatorId: text().references(() => operators.id),
-  data: text({ mode: 'json' }).$type<Draft>().notNull(),
+  data: text({ mode: 'json' }).$type<StoredTicket>().notNull(),
   updatedAt: text().notNull(),
 });
 
@@ -181,5 +184,44 @@ export const stockMovements = sqliteTable(
   (t) => [
     index('stock_movements_product_idx').on(t.productId, t.createdAt),
     check('stock_movements_qty_ck', sql`${t.qty} <> 0`),
+  ],
+);
+
+export const TICKET_EVENT_TYPES = ['agregado', 'cantidad', 'mayoreo', 'borrado', 'ticket_eliminado', 'no_encontrado', 'cobrado'] as const;
+export const TICKET_EVENT_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado'] as const;
+
+/**
+ * Bitácora del ticket: todo lo que se escaneó o agregó, aunque después se borre. Solo se agrega: dos triggers
+ * (en la migración 0003, no en el snapshot de Drizzle) rechazan UPDATE y DELETE.
+ * `qty` y `amount_cents` llevan signo: lo que entra al ticket es positivo y lo que sale, negativo.
+ * 'cobrado' lo escribe la C3. `product_id`, descripción y código son una copia: el catálogo puede cambiar.
+ */
+export const ticketEvents = sqliteTable(
+  'ticket_events',
+  {
+    id: text().primaryKey(),
+    ticketId: text().notNull(),
+    /** El renglón afectado. Nulo en 'no_encontrado'. */
+    lineId: text(),
+    businessDate: text().notNull(),
+    type: text({ enum: TICKET_EVENT_TYPES }).notNull(),
+    source: text({ enum: TICKET_EVENT_SOURCES }).notNull(),
+    productId: text().references(() => products.id),
+    description: text().notNull(),
+    code: text(),
+    /** Con signo. Piezas, o gramos si es granel. */
+    qty: integer().notNull(),
+    /** Precio unitario vigente (por kilo si es granel). */
+    unitPriceCents: integer().notNull(),
+    /** Solo en 'mayoreo': el precio unitario de antes. */
+    previousUnitPriceCents: integer(),
+    /** Con signo. */
+    amountCents: integer().notNull(),
+    operatorId: text().notNull().references(() => operators.id),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    index('ticket_events_day_operator_idx').on(t.businessDate, t.operatorId),
+    index('ticket_events_ticket_idx').on(t.ticketId, t.createdAt),
   ],
 );
