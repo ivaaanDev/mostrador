@@ -837,3 +837,29 @@ test('si el foco pasa al buscador a media lectura, la lectura entera se agrega y
   await page.evaluate(() => document.getElementById('otro-campo')?.remove());
   expect(await invoke('ticket.delete')).toMatchObject({ ok: true });
 });
+
+test('una lectura COMPLETA mientras Venta dice «Cargando la venta…» se agrega, no se pierde', async () => {
+  // main retrasa ticket.get (solo con POS_DATA_DIR): Venta se queda en «Cargando…», sin buscador.
+  const setDelay = (ms: number) => app.evaluate((_, d) => { (globalThis as { __posTicketGetDelayMs?: number }).__posTicketGetDelayMs = d; }, ms);
+  const ticketLines = async () => {
+    const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ code: string | null; qty: number }> } } };
+    return r.data.active.lines.map((l) => `${l.code}×${l.qty}`);
+  };
+  try {
+    await page.getByRole('button', { name: /Bitácora/ }).click();
+    await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
+    await setDelay(1500);
+    await page.getByRole('button', { name: /Ventas/ }).click();
+    await expect(page.getByText('Cargando la venta…')).toBeVisible();
+    await expect(page.getByLabel(BUSCAR)).toHaveCount(0);
+    await scan(PAPITAS); // lectura completa, con Enter, sin buscador
+    await setDelay(0);
+    await expect(page.getByLabel(BUSCAR)).toBeVisible({ timeout: 10_000 });
+    await expect(lineCodes()).toHaveText([PAPITAS]);
+    await expect.poll(ticketLines).toEqual([`${PAPITAS}×1`]);
+    await expect(page.getByLabel(BUSCAR)).toHaveValue('');
+  } finally {
+    await setDelay(0);
+  }
+  expect(await invoke('ticket.delete')).toMatchObject({ ok: true });
+});
