@@ -7,7 +7,7 @@
 
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import { CASH_MOVEMENT_TYPES, type CashCutSnapshot } from '@pos/core';
+import { CASH_MOVEMENT_TYPES, REFUND_KINDS, type CashCutSnapshot } from '@pos/core';
 import type { StoredTicket } from '@pos/contracts';
 
 /** Configuración de la tienda y de esta PC (clave → valor). */
@@ -261,7 +261,7 @@ export const SALE_STATUSES = ['cobrada', 'cancelada'] as const;
  * Ventas cobradas. `folio` es consecutivo por PC (`device_id`), sin huecos, calculado dentro de la transacción del cobro.
  * Lo que se debe es `total_cents + rounding_cents` (el redondeo puede ser negativo; hoy es 0, PENDIENTE de la clienta).
  * Los CHECK ya contemplan redondeo y `cancelada` (la D2 cancela): cambiarlos después obliga a reconstruir la tabla.
- * La C3 solo escribe 'cobrada'.
+ * La C3 escribe 'cobrada'; la D2 la pasa a 'cancelada' (con sus tres columnas de cancelación).
  */
 export const sales = sqliteTable(
   'sales',
@@ -281,6 +281,10 @@ export const sales = sqliteTable(
     notes: text(),
     status: text({ enum: SALE_STATUSES }).notNull().default('cobrada'),
     createdAt: text().notNull(),
+    /** Solo al cancelar (D2): cuándo, quién y por qué. Es lo único de `sales` que cambia después de cobrar. */
+    cancelledAt: text(),
+    cancelledBy: text().references(() => operators.id),
+    cancelReason: text(),
   },
   (t) => [
     uniqueIndex('sales_device_folio_uq').on(t.deviceId, t.folio),
@@ -325,5 +329,56 @@ export const saleLines = sqliteTable(
     uniqueIndex('sale_lines_sale_position_uq').on(t.saleId, t.position),
     index('sale_lines_product_idx').on(t.productId),
     check('sale_lines_qty_ck', sql`${t.qty} > 0`),
+  ],
+);
+
+/**
+ * Reembolsos de una venta (D2): devoluciones y cancelaciones. Se registran en la caja ABIERTA del momento
+ * (`cash_session_id`), aunque la venta sea de otra caja: el corte resta lo reembolsado en SU caja. Solo se agrega
+ * (dos triggers de la migración 0006 lo imponen). Una venta tiene a lo más una cancelación (índice único parcial).
+ * `amount_cents` es la suma de sus renglones; la cancelación (o la devolución que deja la venta sin nada) suma
+ * además el redondeo de la venta.
+ */
+export const saleRefunds = sqliteTable(
+  'sale_refunds',
+  {
+    id: text().primaryKey(),
+    saleId: text().notNull().references(() => sales.id),
+    kind: text({ enum: REFUND_KINDS }).notNull(),
+    cashSessionId: text().notNull().references(() => cashSessions.id),
+    operatorId: text().notNull().references(() => operators.id),
+    reason: text().notNull(),
+    amountCents: integer().notNull(),
+    /** Nulo si ningún renglón tenía costo. */
+    costTotalCents: integer(),
+    businessDate: text().notNull(),
+    createdAt: text().notNull(),
+  },
+  (t) => [
+    index('sale_refunds_sale_idx').on(t.saleId),
+    index('sale_refunds_session_idx').on(t.cashSessionId),
+    uniqueIndex('sale_refunds_one_cancel_uq').on(t.saleId).where(sql`${t.kind} = 'cancelacion'`),
+    check('sale_refunds_kind_ck', sql`${t.kind} IN ('cancelacion', 'devolucion')`),
+    check('sale_refunds_reason_ck', sql`length(${t.reason}) BETWEEN 1 AND 120`),
+    check('sale_refunds_amount_ck', sql`${t.amountCents} >= 0`),
+  ],
+);
+
+/** Renglones de un reembolso. `qty` en piezas, o gramos si es granel. Solo se agrega (triggers de la 0006). */
+export const saleRefundLines = sqliteTable(
+  'sale_refund_lines',
+  {
+    id: text().primaryKey(),
+    refundId: text().notNull().references(() => saleRefunds.id),
+    saleLineId: text().notNull().references(() => saleLines.id),
+    qty: integer().notNull(),
+    amountCents: integer().notNull(),
+    costTotalCents: integer(),
+  },
+  (t) => [
+    index('sale_refund_lines_refund_idx').on(t.refundId),
+    index('sale_refund_lines_line_idx').on(t.saleLineId),
+    check('sale_refund_lines_qty_ck', sql`${t.qty} > 0`),
+    check('sale_refund_lines_amount_ck', sql`${t.amountCents} >= 0`),
   ],
 );

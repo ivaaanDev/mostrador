@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COMMON_ARTICLES_LABEL, buildCashCut, cashDifference, redactCashCut, withdrawalCheck,
+  COMMON_ARTICLES_LABEL, buildCashCut, cashDifference, normalizeCashCut, redactCashCut, refundCheck, withdrawalCheck,
   type CashCutLine, type CashCutSale, type CashMovementView,
 } from './cash';
 
@@ -30,18 +30,87 @@ describe('buildCashCut', () => {
     expect(cut.expectedCents).toBe(50_000 + 10_000 + 13_500 - 6_000);
   });
 
-  it('una venta cancelada no cuenta: ni el efectivo, ni la ganancia, ni los departamentos', () => {
-    const cut = buildCashCut({
+  // CAMBIO DE REGLA (D2, ADR-012). En la D1 esta prueba decía «una venta cancelada no cuenta». Ahora el corte cuenta
+  // TODAS las ventas de su caja (el dinero entró) y resta los REEMBOLSOS registrados en ella. Se exige lo mismo de
+  // fondo —tras cancelar, el efectivo, la ganancia y los departamentos quedan como si la venta no existiera—, pero
+  // por la vía del reembolso, no por el estado de la venta.
+  it('una venta cancelada sigue contando como venta; lo que la quita es su reembolso', () => {
+    const base = {
       openingCents: 0,
       movements: [],
       sales: [sale('ok', 1_000), sale('mala', 9_999, 0, 'cancelada')],
       lines: [line('ok', 'd1', 1_000, 400), line('mala', 'd2', 9_999, 1_000)],
+    };
+    // Sin reembolso registrado, el estado por sí solo no cambia nada.
+    const sinReembolso = buildCashCut(base);
+    expect(sinReembolso.cashSalesCents).toBe(10_999);
+    expect(sinReembolso.salesCount).toBe(2);
+    expect(sinReembolso.refundsCents).toBe(0);
+    expect(sinReembolso.expectedCents).toBe(10_999);
+
+    // Con su reembolso completo, queda como si no existiera: efectivo, ganancia, sin costo y departamentos.
+    const cut = buildCashCut({
+      ...base,
+      refunds: [{ id: 'r1', amountCents: 9_999 }],
+      refundLines: [{ refundId: 'r1', departmentId: 'd2', departmentName: 'Depto d2', amountCents: 9_999, costTotalCents: 1_000 }],
     });
-    expect(cut.cashSalesCents).toBe(1_000);
-    expect(cut.salesCount).toBe(1);
+    expect(cut.cashSalesCents).toBe(10_999);
+    expect(cut.refundsCents).toBe(9_999);
+    expect(cut.refundsCount).toBe(1);
+    expect(cut.expectedCents).toBe(1_000);
     expect(cut.profitCents).toBe(600);
     expect(cut.salesWithoutCostCents).toBe(0);
     expect(cut.departments).toEqual([{ departmentId: 'd1', name: 'Depto d1', amountCents: 1_000 }]);
+  });
+
+  it('esperado = inicial + entradas + ventas − reembolsos − salidas; las salidas siguen siendo solo las manuales', () => {
+    const cut = buildCashCut({
+      openingCents: 50_000,
+      movements: [move('a', 'entrada', 10_000), move('b', 'salida', 2_000)],
+      sales: [sale('s1', 10_000)],
+      lines: [],
+      refunds: [{ id: 'r1', amountCents: 3_000 }, { id: 'r2', amountCents: 500 }],
+      refundLines: [],
+    });
+    expect(cut.outflowsCents).toBe(2_000);
+    expect(cut.refundsCents).toBe(3_500);
+    expect(cut.refundsCount).toBe(2);
+    expect(cut.expectedCents).toBe(50_000 + 10_000 + 10_000 - 3_500 - 2_000);
+  });
+
+  it('el reembolso de una venta de OTRA caja resta aquí: ganancia, sin costo y departamentos pueden quedar en negativo', () => {
+    const cut = buildCashCut({
+      openingCents: 10_000,
+      movements: [],
+      sales: [],
+      lines: [],
+      refunds: [{ id: 'r1', amountCents: 1_500 }],
+      refundLines: [
+        { refundId: 'r1', departmentId: 'd1', departmentName: 'Depto d1', amountCents: 1_000, costTotalCents: 600 },
+        { refundId: 'r1', departmentId: null, departmentName: null, amountCents: 500, costTotalCents: null },
+      ],
+    });
+    expect(cut.expectedCents).toBe(8_500);
+    expect(cut.profitCents).toBe(-400);
+    expect(cut.salesWithoutCostCents).toBe(-500);
+    expect(cut.departments).toEqual([
+      { departmentId: 'd1', name: 'Depto d1', amountCents: -1_000 },
+      { departmentId: null, name: COMMON_ARTICLES_LABEL, amountCents: -500 },
+    ]);
+  });
+
+  it('un departamento que queda en cero por reembolsos no se muestra', () => {
+    const cut = buildCashCut({
+      openingCents: 0,
+      movements: [],
+      sales: [sale('s1', 1_000)],
+      lines: [line('s1', 'd1', 1_000, 400)],
+      refunds: [{ id: 'r1', amountCents: 1_000 }],
+      refundLines: [{ refundId: 'r1', departmentId: 'd1', departmentName: 'Depto d1', amountCents: 1_000, costTotalCents: 400 }],
+    });
+    expect(cut.departments).toEqual([]);
+    expect(cut.profitCents).toBe(0);
+    expect(cut.expectedCents).toBe(0);
   });
 
   it('ganancia solo de renglones con costo; los sin costo (y los comunes) van aparte', () => {
@@ -110,5 +179,20 @@ describe('withdrawalCheck y diferencia', () => {
     expect(cashDifference(9_000, 10_000)).toBe(-1_000);
     expect(cashDifference(10_500, 10_000)).toBe(500);
     expect(cashDifference(10_000, 10_000)).toBe(0);
+  });
+});
+
+describe('refundCheck y normalizeCashCut', () => {
+  it('no deja regresar más efectivo del que hay; igual al esperado sí; no usa el tope de salidas', () => {
+    expect(refundCheck(10_000, 10_000)).toBeNull();
+    expect(refundCheck(10_000, 10_001)).toMatch(/No hay tanto efectivo en caja para regresar/);
+  });
+
+  it('una foto de antes de la D2 se lee con reembolsos en cero', () => {
+    const { refundsCents: _a, refundsCount: _b, ...old } = buildCashCut({ openingCents: 5, movements: [], sales: [], lines: [] });
+    const cut = normalizeCashCut(old);
+    expect(cut.refundsCents).toBe(0);
+    expect(cut.refundsCount).toBe(0);
+    expect(cut.expectedCents).toBe(5);
   });
 });

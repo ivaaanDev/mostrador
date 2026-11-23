@@ -1,7 +1,11 @@
 // Cuentas de la caja y corte. Funciones puras: todo en centavos enteros. main las llama; la ventana no suma nada.
 //
-// Efectivo esperado = efectivo inicial + entradas + ventas en efectivo (total + redondeo de las 'cobrada') − salidas.
-// Las ventas 'cancelada' no cuentan.
+// Efectivo esperado = efectivo inicial + entradas + ventas − reembolsos − salidas.
+// - Ventas: TODAS las de la caja (total + redondeo), cobradas o canceladas: el dinero entró.
+// - Reembolsos (D2): cancelaciones y devoluciones REGISTRADAS en esta caja, sin importar de qué caja era la venta.
+// - Salidas: solo las manuales (F8).
+// La ganancia, las ventas sin costo y los departamentos siguen la misma regla: se suma por las ventas de la caja
+// y se resta por los renglones reembolsados en ella (con su costo proporcional).
 //
 // PENDIENTE de la clienta: el tope de salidas. Hoy no hay tope; la regla vive SOLO en `withdrawalCheck`.
 
@@ -43,11 +47,14 @@ export interface CashCut {
   readonly openingCents: Cents;
   readonly inflowsCents: Cents;
   readonly outflowsCents: Cents;
-  /** Ventas cobradas en efectivo: total + redondeo de cada venta 'cobrada'. */
+  /** Ventas en efectivo de la caja: total + redondeo de cada venta (cobrada o cancelada: el dinero entró). */
   readonly cashSalesCents: Cents;
   /** Parte de `cashSalesCents` que es redondeo (con signo). */
   readonly roundingCents: Cents;
   readonly salesCount: number;
+  /** Cancelaciones y devoluciones registradas en esta caja (D2), sin importar de qué caja era la venta. */
+  readonly refundsCents: Cents;
+  readonly refundsCount: number;
   readonly expectedCents: Cents;
   /** De la más vieja a la más nueva. */
   readonly movements: readonly CashMovementView[];
@@ -75,11 +82,29 @@ export interface CashCutLine {
   readonly costTotalCents: Cents | null;
 }
 
+/** Un reembolso registrado en la caja (encabezado). `amountCents` ya incluye el redondeo si la venta quedó sin nada. */
+export interface CashCutRefund {
+  readonly id: string;
+  readonly amountCents: Cents;
+}
+
+/** Un renglón reembolsado en la caja. El departamento es el ACTUAL del producto (nulo si es un artículo común). */
+export interface CashCutRefundLine {
+  readonly refundId: string;
+  readonly departmentId: string | null;
+  readonly departmentName: string | null;
+  readonly amountCents: Cents;
+  /** Costo proporcional de lo reembolsado; nulo si el renglón no tenía costo. */
+  readonly costTotalCents: Cents | null;
+}
+
 export interface BuildCashCutInput {
   readonly openingCents: Cents;
   readonly movements: readonly CashMovementView[];
   readonly sales: readonly CashCutSale[];
   readonly lines: readonly CashCutLine[];
+  readonly refunds?: readonly CashCutRefund[];
+  readonly refundLines?: readonly CashCutRefundLine[];
 }
 
 export function buildCashCut(input: BuildCashCutInput): CashCut {
@@ -94,7 +119,7 @@ export function buildCashCut(input: BuildCashCutInput): CashCut {
   let cashSalesCents = 0;
   let roundingCents = 0;
   for (const s of input.sales) {
-    if (s.status !== 'cobrada') continue;
+    // Cobrada o cancelada, el efectivo entró: lo que sale de la caja es el reembolso, no el estado.
     counted.add(s.id);
     cashSalesCents += s.totalCents + s.roundingCents;
     roundingCents += s.roundingCents;
@@ -112,6 +137,26 @@ export function buildCashCut(input: BuildCashCutInput): CashCut {
     if (l.costTotalCents === null) salesWithoutCostCents += l.amountCents;
     else profitCents += l.amountCents - l.costTotalCents;
   }
+
+  let refundsCents = 0;
+  const refundIds = new Set<string>();
+  for (const r of input.refunds ?? []) {
+    refundsCents += r.amountCents;
+    refundIds.add(r.id);
+  }
+  const touched = new Set<string | null>();
+  for (const l of input.refundLines ?? []) {
+    const key = l.departmentId;
+    const entry = byDepartment.get(key) ?? { name: key === null ? COMMON_ARTICLES_LABEL : (l.departmentName ?? ''), amountCents: 0 };
+    entry.amountCents -= l.amountCents;
+    byDepartment.set(key, entry);
+    touched.add(key);
+    if (l.costTotalCents === null) salesWithoutCostCents -= l.amountCents;
+    else profitCents -= l.amountCents - l.costTotalCents;
+  }
+  // Un departamento que quedó en cero por reembolsos no se muestra.
+  for (const key of touched) if (byDepartment.get(key)?.amountCents === 0) byDepartment.delete(key);
+
   // Mayor venta primero; los artículos comunes siempre al final.
   const departments = [...byDepartment.entries()]
     .map(([departmentId, v]): DepartmentSales => ({ departmentId, name: v.name, amountCents: v.amountCents }))
@@ -127,12 +172,19 @@ export function buildCashCut(input: BuildCashCutInput): CashCut {
     cashSalesCents,
     roundingCents,
     salesCount: counted.size,
-    expectedCents: input.openingCents + inflowsCents + cashSalesCents - outflowsCents,
+    refundsCents,
+    refundsCount: refundIds.size,
+    expectedCents: input.openingCents + inflowsCents + cashSalesCents - refundsCents - outflowsCents,
     movements: input.movements,
     departments,
     profitCents,
     salesWithoutCostCents,
   };
+}
+
+/** Una foto guardada antes de la D2 no trae reembolsos: se lee como cero (no se recalcula nada). */
+export function normalizeCashCut(cut: Omit<CashCut, 'refundsCents' | 'refundsCount'> & Partial<Pick<CashCut, 'refundsCents' | 'refundsCount'>>): CashCut {
+  return { ...cut, refundsCents: cut.refundsCents ?? 0, refundsCount: cut.refundsCount ?? 0 };
 }
 
 /** Quita lo que solo ve quien tiene `reportes.ver`. Se aplica en main, antes de responder o imprimir. */
@@ -151,6 +203,17 @@ export function withdrawalCheck(expectedCents: Cents, amountCents: Cents): strin
   }
   if (MAX_WITHDRAWAL_CENTS !== null && amountCents > MAX_WITHDRAWAL_CENTS) {
     return `Una salida no puede ser de más de ${formatMXN(MAX_WITHDRAWAL_CENTS)}.`;
+  }
+  return null;
+}
+
+/**
+ * ¿Se puede regresar este monto de la caja abierta? Devuelve el mensaje de error, o `null` si se puede.
+ * Solo exige que no sea mayor que el efectivo esperado. El tope de la clienta es de las salidas (`withdrawalCheck`), no de esto.
+ */
+export function refundCheck(expectedCents: Cents, amountCents: Cents): string | null {
+  if (amountCents > expectedCents) {
+    return `No hay tanto efectivo en caja para regresar. Debe haber ${formatMXN(expectedCents)} y el reembolso es de ${formatMXN(amountCents)}.`;
   }
   return null;
 }

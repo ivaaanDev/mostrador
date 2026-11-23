@@ -22,6 +22,8 @@ export interface SaleReceipt {
   readonly paidCents: number;
   readonly changeCents: number;
   readonly notes: string | null;
+  /** Reimpresión (D2): el ticket debe decir «COPIA». */
+  readonly reprint?: boolean;
 }
 
 /** El corte para imprimir. `cut` ya viene redactado según los permisos de quien lo pide. */

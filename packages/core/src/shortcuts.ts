@@ -18,6 +18,7 @@ export const SHORTCUTS = {
     productos: { key: 'F3', label: 'Productos' },
     inventario: { key: 'F4', label: 'Inventario' },
     corte: { key: null, label: 'Corte' },
+    ventasDelDia: { key: null, label: 'Ventas del día' },
     diagnostico: { key: 'Ctrl+Shift+D', label: 'Diagnóstico', devOnly: true },
   },
   venta: {

@@ -3,7 +3,7 @@
 // siempre los decide main con la base de datos.
 
 import { z } from 'zod';
-import type { BitacoraReport, CashCut, CashCutView, CashMovementView, PriceMode, Role, TicketUnit } from '@pos/core';
+import type { BitacoraReport, CashCut, CashCutView, CashMovementView, PriceMode, RefundKind, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
@@ -294,6 +294,68 @@ export interface CashMovementResult {
   readonly expectedCents: number;
 }
 
+/**
+ * Estado de una venta para mostrar. `devuelta` NO se guarda: main lo calcula al consultar cuando lo reembolsado
+ * (con las devoluciones) es igual a total + redondeo y la venta no está cancelada.
+ */
+export type SaleStatusView = 'cobrada' | 'cancelada' | 'devuelta';
+
+export interface SaleListItem {
+  readonly id: string;
+  readonly folio: number;
+  readonly businessDate: string;
+  readonly createdAt: string;
+  readonly operatorName: string;
+  readonly totalCents: number;
+  readonly roundingCents: number;
+  readonly status: SaleStatusView;
+  /** Suma de todos sus reembolsos (devoluciones y cancelación). */
+  readonly refundedCents: number;
+}
+
+export interface SaleDetailLine {
+  readonly id: string;
+  readonly description: string;
+  readonly unit: 'pieza' | 'granel';
+  /** Lo vendido: piezas, o gramos si es granel. */
+  readonly qty: number;
+  readonly unitPriceCents: number;
+  readonly amountCents: number;
+  readonly returnedQty: number;
+  readonly returnedCents: number;
+  /** Lo que todavía se puede reembolsar. */
+  readonly remainingQty: number;
+}
+
+export interface SaleRefundView {
+  readonly id: string;
+  readonly kind: RefundKind;
+  readonly reason: string;
+  readonly operatorName: string;
+  readonly amountCents: number;
+  readonly createdAt: string;
+  /** La caja en la que se registró (puede ser distinta de la de la venta). */
+  readonly cashSessionId: string;
+  readonly lines: readonly { readonly saleLineId: string; readonly description: string; readonly qty: number; readonly unit: 'pieza' | 'granel'; readonly amountCents: number }[];
+}
+
+export interface SaleDetail extends SaleListItem {
+  readonly paidCents: number;
+  readonly changeCents: number;
+  readonly notes: string | null;
+  readonly cancelledAt: string | null;
+  readonly cancelledByName: string | null;
+  readonly cancelReason: string | null;
+  readonly lines: readonly SaleDetailLine[];
+  readonly refunds: readonly SaleRefundView[];
+}
+
+/** Lo que devuelve una devolución o una cancelación: la venta ya actualizada y el efectivo esperado de la caja abierta. */
+export interface RefundResult {
+  readonly sale: SaleDetail;
+  readonly expectedCents: number;
+}
+
 export interface CashCloseResult extends CashCutView {
   readonly countedCents: number;
   readonly differenceCents: number;
@@ -470,6 +532,31 @@ export const contract = {
     paidCents: Cents,
     notes: z.string().trim().max(200, 'Las notas son de hasta 200 letras.').nullable(),
     print: z.boolean(),
+  })),
+
+  /** Ventas del día (`venta.verDelDia`): por día de negocio (hoy por omisión) o, con `folio`, esa venta sea del día que sea. */
+  'sales.list': channel<SaleListItem[]>()(z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha no es válida.').optional(),
+    folio: z.number().int().min(1).max(2_000_000_000).optional(),
+  })),
+  'sales.detail': channel<SaleDetail>()(z.object({ saleId: Id })),
+  /** Reimprime el ticket. No escribe nada en la venta. */
+  'sales.reprint': channel<PrintResult>()(z.object({ saleId: Id })),
+  /**
+   * Devuelve renglones (`venta.devolucion`). `refundId` nace al abrir el diálogo: repetir la llamada no duplica el reembolso.
+   * `qty` en piezas, o gramos si es granel. Main calcula los importes; la ventana no manda ninguno.
+   */
+  'sales.return': channel<RefundResult>()(z.object({
+    saleId: Id,
+    refundId: Id,
+    reason: z.string().trim().min(1, 'Escribe el motivo.').max(120, 'El motivo es de hasta 120 letras.'),
+    lines: z.array(z.object({ saleLineId: Id, qty: z.number().int().min(1).max(100_000_000) })).min(1, 'Elige qué devolver.').max(200),
+  })),
+  /** Cancela la venta (`venta.cancelar`): reembolsa todo lo que falte. Cancelar dos veces es CONFLICTO. */
+  'sales.cancel': channel<RefundResult>()(z.object({
+    saleId: Id,
+    refundId: Id,
+    reason: z.string().trim().min(1, 'Escribe el motivo.').max(120, 'El motivo es de hasta 120 letras.'),
   })),
 
   /** «Escaneado y no cobrado»: solo lectura, calculado en main desde `ticket_events`. `date` es la fecha de negocio. */
