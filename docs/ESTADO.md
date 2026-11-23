@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `24c89b9 feat/c1 ticket (#7)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) hecha en la rama `feat/d1-caja`, sin mezclar.
+**Último commit en main:** `ca31b1c feat(d1): caja con entradas, salidas, corte y cierre (#10)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) hecha en la rama `feat/d2-ventas`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -116,7 +116,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
 
 ## Semana D
 
-- **D1 · Caja:** rama `feat/d1-caja`. Hecho:
+- **D1 · Caja:** mezclada (#10). Hecho:
   - **Migración `0005_caja`** (sin reconstruir tablas): `cash_movements` (`type` entrada/salida, `amount_cents > 0`, `reason` de 1 a 120, con CHECK en SQL, índice por caja) y dos columnas nuevas en `cash_sessions` con `ADD COLUMN`: `expected_cents` y `cut_summary` (JSON). Dos triggers dejan `cash_movements` solo para agregar (no están en el snapshot de Drizzle; ver `TRAMPAS.md`).
   - **Funciones puras en `@pos/core`** (`cash.ts`, reescrito; el `CashTotals` viejo con devoluciones, gastos y retiros no lo usaba nadie y se quitó): `buildCashCut`, `redactCashCut`, `withdrawalCheck` (aquí vive el tope de salidas, hoy `MAX_WITHDRAWAL_CENTS = null`), `cashDifference` y los tipos del corte.
   - **`CorteService`** (`services/corte.ts`): `entrada`/`salida` (idempotentes por `movementId`; la salida se valida contra lo esperado DENTRO de la transacción; `outbox` en la misma), `cut` (sin cerrar), `close`, `printCut`, `history` (máximo 60), `historyDetail` y `reprint`. Canales `cash.entrada`, `cash.salida`, `cash.cut`, `cash.close`, `cash.printCut`, `cash.history`, `cash.historyDetail`, `cash.reprint`.
@@ -127,13 +127,26 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Ventana:** F7 y F8 en Venta (`MovimientoDialog`; el error de main se ve dentro del diálogo). La pestaña «Corte» (solo con `caja.corte`) muestra el efectivo, los movimientos y, con `reportes.ver`, departamentos, ganancia y ventas sin costo. «Cerrar corte» va en dos pasos: «Revisar» (main calcula la diferencia) y «Cerrar corte» o «Cerrar e imprimir». «Cortes anteriores» con detalle y «Reimprimir».
   - Pruebas: 9 en `core` (`cash.test.ts`: esperado con redondeo, cancelada, ganancia con y sin costo, departamentos y comunes, redacción, regla de salida), 32 en `corte.test.ts` (movimientos, permisos, corte con ventas reales, redondeo forzado en la base, foto que no cambia, cierre atómico con falla a medias, tickets abiertos, `CONFLICTO` al vender tras cerrar, redacción en cut/close/historial/impresión, límite del historial, triggers y CHECK) y 1 en `catalog.test.ts` (costo 0). E2e nueva al final de `caja.spec.ts`: cierra la caja que dejaron las pruebas, abre con $500, vende, F7 $100, F8 (una salida de $9,999 se rechaza en el diálogo; una de $50 pasa), el corte muestra $500.00 / $100.00 / $18.50 / $50.00 / $568.50, cierra con $560 (faltan $8.50) y la app vuelve a pedir el efectivo inicial; luego se ve en «Cortes anteriores».
   - **Pendientes de la clienta:** tope de salidas (`withdrawalCheck`) y fondo de caja y turnos (por ahora una caja por PC hasta que alguien la cierre).
-  - **Para la D2 (pendiente):** cancelar o devolver una venta de una caja **ya cerrada** genera una salida en la caja abierta actual; si la venta es de la caja abierta, solo se excluye (`status 'cancelada'`). El corte ya ignora las `cancelada`. Ver `REGLAS-NEGOCIO.md`.
+  - **Reemplazado por la D2 (ADR-012):** la nota de la D1 «cancelar una venta de una caja cerrada genera una salida; si es de la caja abierta, solo se excluye» ya no vale. Ahora el corte cuenta todas las ventas y resta los reembolsos registrados en su caja.
   - **Nota:** las e2e usan el build de `out/`; con `npx playwright test` solo hay que correr antes `npm run build -w @pos/desktop` (o usar `npm run test:e2e`). Ver `TRAMPAS.md`.
   - Falta: probar a mano con `npm run dev` (F7, F8, la salida rechazada, el corte con un cajero sin `reportes.ver`, cerrar y abrir de nuevo); el CI de Windows; mezclar a `main`.
 
+- **D2 · Ventas del día:** rama `feat/d2-ventas`. Hecho:
+  - **Cambio de regla (ADR-012, `REGLAS-NEGOCIO.md`):** cancelar y devolver son **reembolsos** registrados en la caja abierta del momento. `esperado = inicial + entradas + ventas − reembolsos − salidas`; las ventas cuentan todas (cobradas y canceladas); la ganancia, las ventas sin costo y los departamentos restan lo reembolsado (costo proporcional). Los cortes cerrados no cambian; una foto sin reembolsos se lee con cero (`normalizeCashCut`). `buildCashCut` recibe `refunds` y `refundLines`; `CashCut` gana `refundsCents` y `refundsCount`.
+  - **Migración `0006_ventas`** (sin reconstruir tablas): `sale_refunds` (kind, `cash_session_id` de la caja ABIERTA, motivo 1–120, importe y costo, índice único parcial «una cancelación por venta»), `sale_refund_lines` y tres `ADD COLUMN` en `sales` (`cancelled_at`, `cancelled_by`, `cancel_reason`). Cuatro triggers (solo se agrega) a mano al final del SQL; todo lo demás está en `schema.ts` y el snapshot coincide. drizzle-kit no preguntó nada.
+  - **`refund.ts` en `@pos/core`:** `refundLineAmounts` (pieza = cantidad × precio; granel proporcional; el último reembolso de un renglón toma el resto exacto, también en el costo), `remainingQty`, `refundCheck`.
+  - **`VentasService`** (`services/ventas.ts`): `list` (por día o por folio), `detail`, `reprint`, `devolver` y `cancelar`. Cada reembolso es UNA transacción: reembolso y renglones, `recordMovement('devolucion'|'cancelacion', +cantidad)` por renglón con producto (los comunes no), cancelación de la venta, `audit_log` (`writeAudit(tx)`, nuevo en `audit.ts`) y `outbox`. Idempotente por `refundId`; cancelar dos veces es `CONFLICTO`; requiere caja abierta; no puede pasar del efectivo esperado.
+  - **Decisiones tomadas con Ivan:** cancelar regresa también el redondeo (la devolución parcial no lo toca; el reembolso que deja la venta sin nada lo incluye, para que se cumpla `reembolsado = total + redondeo`). Una venta ya devuelta por completo: cancelar da `VALIDACION` «Ya se devolvió todo.» y sigue `cobrada`; la lista y el detalle muestran «Devuelta» (calculado en main, no se guarda).
+  - **Canales:** `sales.list`, `sales.detail`, `sales.reprint` (`venta.verDelDia`), `sales.return` (`venta.devolucion`) y `sales.cancel` (`venta.cancelar`). La ventana nunca manda importes.
+  - **Ventana:** pestaña «Ventas del día» (sin tecla), con día, folio, lista, detalle, «Reimprimir» (avisa «Impresora no configurada»), «Devolver artículos» y «Cancelar venta» (`ReembolsoDialog`: el `refundId` nace al abrirlo y el error de main se ve dentro). La pestaña «Corte» muestra «Cancelaciones y devoluciones (n)». `SaleReceipt` gana `reprint?`.
+  - **Pruebas que cambiaron (no se debilitaron):** «venta cancelada no cuenta» (`cash.test.ts` y `corte.test.ts`) pasó a «sigue contando como venta; lo que la quita es su reembolso». Exigen lo mismo de fondo (efectivo, ganancia y departamentos quedan como si la venta no existiera tras cancelarla) por la vía del reembolso; el cambio de estado sin reembolso ya no altera el corte. «La foto no cambia» se quedó igual. Los selectores de las e2e de la pestaña «Ventas» pasaron de `/Ventas/` a `/^Ventas(?! del)/`, porque la pestaña nueva también dice «Ventas».
+  - Pruebas nuevas: 6 en `refund.test.ts` y 5 más en `cash.test.ts` (core), 33 en `ventas.test.ts` (devolución parcial de pieza y de granel con resto exacto, cancelar con devoluciones previas, vender $100 → devolver $30 → cancelar el resto deja el esperado en el inicial, caja cerrada → reembolso en la abierta sin tocar la foto, ganancia y sin costo netos, existencia en gramos, comunes sin movimiento, más de lo vendido, reembolso mayor que lo esperado, mismo `refundId`, doble cancelación, redondeo ≠ 0, «Devuelta», permisos, atomicidad con un trigger que falla, lista por día y por folio, reimpresión, triggers y CHECK) y 1 en `corte.test.ts` (foto vieja). E2e nueva al final de `caja.spec.ts`: vender 3 productos, buscar por folio, devolver 1 (existencia sube, el corte muestra −$20.00), cancelar el resto (estado «Cancelada», existencia y esperado de partida) y cancelar otra vez por el canal (`CONFLICTO`).
+  - **Pendientes de la clienta:** el tope de salidas sigue aislado en `withdrawalCheck` (el reembolso solo exige no pasar del efectivo esperado); ¿se regresa efectivo o se cambia por otro producto? (hoy solo efectivo).
+  - Falta: probar a mano con `npm run dev` (devolver, cancelar, reimprimir, venta de una caja cerrada); el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (la D1 espera su mezcla; sigue la D2). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
+Lo que siga en `docs/PLAN.md` (la D2 espera su mezcla; sigue la D3). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
 ### Pendientes para E1
 

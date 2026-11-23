@@ -772,7 +772,7 @@ test('Bitácora: escanear, borrar un renglón y cobrar el resto → solo el reng
   const rowsBefore = await rows.count();
   const papitasBefore = await rows.filter({ hasText: 'Papitas' }).count();
   const totalBefore = toCents((await page.getByTestId('bitacora-day-total').locator('strong').innerText()));
-  await page.getByRole('button', { name: /Ventas/ }).click();
+  await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
 
   await scan(PAPITAS);
   await scan(AGUA);
@@ -801,7 +801,7 @@ test('una lectura justo después de volver a Venta no se pierde, aunque la panta
   for (let i = 1; i <= 6; i++) {
     await page.getByRole('button', { name: /Bitácora/ }).click();
     await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
-    await page.getByRole('button', { name: /Ventas/ }).click();
+    await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
     await scan(PAPITAS); // sin esperar a que Venta termine de cargar ni de enfocar el buscador
     await expect.poll(async () => {
       const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ qty: number }> } } };
@@ -849,7 +849,7 @@ test('una lectura COMPLETA mientras Venta dice «Cargando la venta…» se agreg
     await page.getByRole('button', { name: /Bitácora/ }).click();
     await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
     await setDelay(1500);
-    await page.getByRole('button', { name: /Ventas/ }).click();
+    await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
     await expect(page.getByText('Cargando la venta…')).toBeVisible();
     await expect(page.getByLabel(BUSCAR)).toHaveCount(0);
     await scan(PAPITAS); // lectura completa, con Enter, sin buscador
@@ -973,6 +973,107 @@ test('caja: abrir con $500, vender, entrada $100, salida $50, corte con los núm
   await detalle.getByRole('button', { name: 'Reimprimir' }).click();
   await expect(aviso()).toContainText('Impresora no configurada');
 
-  await page.getByRole('button', { name: /Ventas/ }).click();
+  await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});
+
+test('ventas del día: vender 3 productos, devolver 1 (existencia y corte), cancelar el resto y buscar por folio', async () => {
+  const create = (description: string, code: string, priceCents: number, costCents: number) =>
+    invoke('products.create', {
+      description, departmentId: NO_DEPARTMENT_ID, unit: 'pieza', costCents, priceCents,
+      wholesalePriceCents: null, minStock: 0, barcodes: [code],
+    });
+  const UNO = '7509000000011';
+  const DOS = '7509000000028';
+  const TRES = '7509000000035';
+  expect(await create('D2 Uno', UNO, 1_000, 500)).toMatchObject({ ok: true });
+  expect(await create('D2 Dos', DOS, 2_000, 1_000)).toMatchObject({ ok: true });
+  expect(await create('D2 Tres', TRES, 3_000, 1_500)).toMatchObject({ ok: true });
+
+  // La caja que dejó la prueba anterior: $200.00. Se anota el esperado de partida del corte.
+  await page.getByRole('button', { name: /Corte/ }).click();
+  const startExpected = toCents(await page.getByTestId('cut-expected').first().innerText());
+  await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+
+  // Vender los 3 productos ($60.00) y cobrar.
+  const before = { uno: await stockOf(UNO), dos: await stockOf(DOS), tres: await stockOf(TRES) };
+  await page.getByLabel(BUSCAR).focus();
+  await scan(UNO);
+  await scan(DOS);
+  await scan(TRES);
+  await expect(lineCodes()).toHaveText([UNO, DOS, TRES]);
+  await page.keyboard.press('F12');
+  await cobroDialog().getByLabel('Pagó con').fill('100');
+  await page.keyboard.press('F2');
+  await expect(cobroDialog()).toHaveCount(0);
+  const folio = Number(/Venta (\d+) cobrada/.exec(await cambioVenta().innerText())?.[1]);
+  expect(folio).toBeGreaterThan(0);
+  expect(await stockOf(UNO)).toBe(before.uno - 1);
+
+  // Ventas del día: la venta sale cobrada y sin reembolsos.
+  await page.getByRole('button', { name: /^Ventas del día/ }).click();
+  await expect(page.getByRole('heading', { name: 'Ventas del día' })).toBeVisible();
+  const row = page.getByTestId('sale-row').filter({ has: page.getByTestId('sale-folio').getByText(String(folio), { exact: true }) });
+  await expect(row.getByTestId('sale-status')).toHaveText('Cobrada');
+  await expect(row.getByTestId('sale-refunded')).toHaveText('');
+
+  // Buscar por folio: solo esa venta; un folio que no existe no trae nada.
+  await page.getByLabel('Folio').fill('99999');
+  await page.getByLabel('Folio').press('Enter');
+  await expect(page.getByText('No hay ventas.')).toBeVisible();
+  await page.getByLabel('Folio').fill(String(folio));
+  await page.getByLabel('Folio').press('Enter');
+  await expect(page.getByTestId('sale-row')).toHaveCount(1);
+  await expect(page.getByTestId('sale-folio')).toHaveText(String(folio));
+  await page.getByRole('button', { name: `Ver venta ${folio}` }).click();
+  const detalle = page.getByRole('region', { name: 'Detalle de la venta' });
+  await expect(detalle).toContainText('D2 Uno');
+  await expect(detalle).toContainText('D2 Tres');
+  await expect(detalle).toContainText('$60.00');
+
+  // Devolver 1 pieza de «D2 Dos» ($20.00): sigue «Cobrada», lo reembolsado se ve y la existencia sube.
+  await detalle.getByRole('button', { name: 'Devolver artículos' }).click();
+  const devolver = page.getByRole('dialog', { name: `Devolver de la venta ${folio}` });
+  await expect(devolver).toBeVisible();
+  await devolver.getByLabel(/Devolver de «D2 Dos»/).fill('1');
+  await devolver.getByLabel('Motivo').fill('Venía abierto');
+  await devolver.getByRole('button', { name: 'Devolver', exact: true }).click();
+  await expect(devolver).toHaveCount(0);
+  await expect(page.getByTestId('sale-refunded')).toHaveText('$20.00');
+  await expect(page.getByTestId('sale-status')).toHaveText('Cobrada');
+  await expect(detalle).toContainText('Venía abierto');
+  expect(await stockOf(DOS)).toBe(before.dos);
+
+  // El corte muestra la línea de reembolsos y el esperado ya neto.
+  await page.getByRole('button', { name: /Corte/ }).click();
+  await expect(page.getByTestId('cut-refunds')).toHaveText('−$20.00');
+  await expect(page.getByTestId('cut-expected')).toHaveText(money(startExpected + 6_000 - 2_000));
+
+  // Cancelar el resto ($40.00): estado «Cancelada», todo regresa a la existencia y el esperado vuelve al de partida.
+  await page.getByRole('button', { name: /^Ventas del día/ }).click();
+  await page.getByLabel('Folio').fill(String(folio));
+  await page.getByLabel('Folio').press('Enter');
+  await page.getByRole('button', { name: `Ver venta ${folio}` }).click();
+  await detalle.getByRole('button', { name: 'Cancelar venta' }).click();
+  const cancelar = page.getByRole('dialog', { name: `Cancelar la venta ${folio}` });
+  await expect(cancelar).toBeVisible();
+  await cancelar.getByLabel('Motivo').fill('El cliente no se la llevó');
+  await cancelar.getByRole('button', { name: 'Cancelar venta' }).click();
+  await expect(cancelar).toHaveCount(0);
+  await expect(page.getByTestId('sale-status')).toHaveText('Cancelada');
+  await expect(page.getByTestId('sale-refunded')).toHaveText('$60.00');
+  await expect(detalle).toContainText('El cliente no se la llevó');
+  await expect(detalle.getByRole('button', { name: 'Cancelar venta' })).toHaveCount(0);
+  expect({ uno: await stockOf(UNO), dos: await stockOf(DOS), tres: await stockOf(TRES) }).toEqual(before);
+
+  await page.getByRole('button', { name: /Corte/ }).click();
+  await expect(page.getByTestId('cut-sales')).toContainText('$');
+  await expect(page.getByTestId('cut-refunds')).toHaveText('−$60.00');
+  await expect(page.getByTestId('cut-expected')).toHaveText(money(startExpected));
+
+  // Cancelar otra vez por el canal: CONFLICTO.
+  const sale = ((await invoke('sales.list', { folio })) as { data: Array<{ id: string }> }).data[0]!;
+  expect(await invoke('sales.cancel', { saleId: sale.id, refundId: crypto.randomUUID(), reason: 'otra vez' }))
+    .toMatchObject({ ok: false, error: { code: 'CONFLICTO' } });
 });

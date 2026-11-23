@@ -34,6 +34,12 @@ function CutDetails({ cut }: { cut: CashCut }) {
             <th scope="row">Ventas en efectivo ({cut.salesCount})</th>
             <td className="num" data-testid="cut-sales">{formatMXN(cut.cashSalesCents)}</td>
           </tr>
+          {cut.refundsCents > 0 || cut.refundsCount > 0 ? (
+            <tr>
+              <th scope="row">Cancelaciones y devoluciones ({cut.refundsCount})</th>
+              <td className="num" data-testid="cut-refunds">−{formatMXN(cut.refundsCents)}</td>
+            </tr>
+          ) : null}
           {cut.roundingCents !== 0 ? <tr><th scope="row">Redondeo incluido en ventas</th><td className="num">{formatMXN(cut.roundingCents)}</td></tr> : null}
           <tr><th scope="row">Salidas</th><td className="num" data-testid="cut-outflows">{formatMXN(cut.outflowsCents)}</td></tr>
           <tr><th scope="row"><strong>Efectivo esperado en caja</strong></th><td className="num"><strong data-testid="cut-expected">{formatMXN(cut.expectedCents)}</strong></td></tr>

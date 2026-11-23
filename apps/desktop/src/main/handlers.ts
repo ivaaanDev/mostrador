@@ -111,6 +111,12 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
 
     // El servicio revisa sesión, permiso y caja abierta por su cuenta; main recalcula el total desde el ticket guardado.
     'sales.charge': { permission: 'venta.cobrar', run: (input) => s.sales.charge(input) },
+    // Ventas del día (D2). El servicio revisa sesión y permiso por su cuenta; main calcula todos los importes del reembolso.
+    'sales.list': { permission: 'venta.verDelDia', run: (input) => s.ventas.list(input) },
+    'sales.detail': { permission: 'venta.verDelDia', run: ({ saleId }) => s.ventas.detail(saleId) },
+    'sales.reprint': { permission: 'venta.verDelDia', run: ({ saleId }) => s.ventas.reprint(saleId) },
+    'sales.return': { permission: 'venta.devolucion', run: (input) => s.ventas.devolver(input) },
+    'sales.cancel': { permission: 'venta.cancelar', run: (input) => s.ventas.cancelar(input) },
     'bitacora.report': { permission: 'reportes.bitacora', run: ({ date, operatorId }) => s.bitacora.report(date, operatorId) },
 
     'devices.status': { auth: 'publico', run: () => s.devices.status() },

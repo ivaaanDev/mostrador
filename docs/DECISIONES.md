@@ -214,3 +214,20 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - La vista de existencias del celular depende de sumar movimientos en Supabase (semana E).
 - Los 10 departamentos sembrados por la migración 0002 tienen UUID fijos y no pasan por `outbox`: la migración de Supabase debe sembrar los mismos.
 
+## ADR-012 · Cancelaciones y devoluciones son reembolsos en la caja abierta
+
+**Contexto.** En la D1 se anotó que cancelar una venta de una caja ya cerrada generaría una salida en la caja abierta, y que cancelar una de la caja abierta solo la excluiría del corte (`status 'cancelada'`). Eran dos mecanismos distintos para lo mismo, y una devolución parcial no encajaba en ninguno.
+
+**Decisión.**
+- Cancelar y devolver son la misma cosa: un **reembolso** (`sale_refunds` y `sale_refund_lines`, solo se agregan) registrado en la caja **abierta** del momento, sin importar de qué caja era la venta.
+- El corte cuenta **todas** las ventas de su caja (cobradas y canceladas) y resta en una línea propia, «Cancelaciones y devoluciones», los reembolsos registrados en ella. `esperado = inicial + entradas + ventas − reembolsos − salidas`. Las salidas siguen siendo solo las manuales (F8).
+- La ganancia, las ventas sin costo y los departamentos hacen lo mismo: suman por las ventas de la caja y restan por los renglones reembolsados en ella (con el costo proporcional).
+- Los cortes ya cerrados no cambian (son foto). Una foto de antes de la D2 no trae reembolsos y se lee con cero (`normalizeCashCut`).
+- «Devuelta» es un estado que se calcula al consultar, no se guarda.
+
+**Consecuencias.**
+- Una venta nunca «desaparece» del corte de su caja: el estado `cancelada` ya no cambia ninguna cuenta; lo que cambia el efectivo es el reembolso.
+- Un departamento o la ganancia de la caja abierta pueden quedar en negativo si se reembolsa una venta de una caja anterior. Es correcto: esa venta se contó en la otra caja.
+- El reembolso no puede ser mayor que el efectivo esperado de la caja abierta.
+- La nube recibe los reembolsos por `outbox` como filas propias (`sale_refunds`, `sale_refund_lines`) y la venta cancelada como un `upsert` más de `sales`.
+

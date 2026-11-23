@@ -22,6 +22,7 @@ import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
 import { TicketService } from './ticket';
 import { UsersService } from './users';
+import { VentasService } from './ventas';
 
 export type Emit = <E extends EventName>(event: E, payload: EventPayload<E>) => void;
 
@@ -38,6 +39,7 @@ export interface AppServices {
   readonly sales: SalesService;
   readonly bitacora: BitacoraService;
   readonly corte: CorteService;
+  readonly ventas: VentasService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
@@ -72,6 +74,7 @@ export function createServices(deps: {
   );
   const bitacora = new BitacoraService(deps.db, auth);
   const corte = new CorteService(deps.db, audit, auth, cash, ticket, printer);
+  const ventas = new VentasService(deps.db, audit, auth, cash, corte, printer, () => settings.get('device_id'));
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
@@ -89,6 +92,7 @@ export function createServices(deps: {
     sales,
     bitacora,
     corte,
+    ventas,
     devices,
     updater,
     backup,

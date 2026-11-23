@@ -13,6 +13,7 @@ import { CorteService } from './corte';
 import { SalesService } from './sales';
 import { openTestDb, seedOperator, seedProduct, type TestDb } from './test-db';
 import { TicketService } from './ticket';
+import { VentasService } from './ventas';
 
 let t: TestDb;
 let clock: number;
@@ -23,6 +24,7 @@ let cash: CashService;
 let tickets: TicketService;
 let sales_: SalesService;
 let corte: CorteService;
+let ventas: VentasService;
 let receipts: CashCutReceipt[];
 let printerOn: boolean;
 let abarrotes: string;
@@ -54,6 +56,7 @@ beforeEach(async () => {
   tickets = new TicketService(t.db, t.audit, session, cash, () => undefined, () => clock);
   sales_ = new SalesService(t.db, t.audit, session, cash, tickets, printer, () => 'pc-1', () => undefined, () => clock);
   corte = new CorteService(t.db, t.audit, session, cash, tickets, printer, () => clock);
+  ventas = new VentasService(t.db, t.audit, session, cash, corte, printer, () => 'pc-1', () => clock);
   abarrotes = t.db.select().from(departments).where(eq(departments.nameKey, 'abarrotes')).get()!.id;
   bebidas = t.db.select().from(departments).all().find((d) => d.id !== abarrotes && d.name !== 'Sin departamento')!.id;
   seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850, costCents: 1000, stockQty: 50, departmentId: abarrotes });
@@ -192,14 +195,30 @@ describe('corte de la caja abierta', () => {
     expect(cut.expectedCents).toBe(51_847);
   });
 
-  it('una venta cancelada no cuenta: ni efectivo, ni ganancia, ni departamentos', async () => {
+  // CAMBIO DE REGLA (D2, ADR-012). En la D1 esta prueba decía «una venta cancelada no cuenta». Ahora el corte cuenta
+  // TODAS las ventas de su caja y resta los reembolsos REGISTRADOS en ella. Se exige lo mismo de fondo (tras cancelar,
+  // efectivo, ganancia y departamentos quedan como si la venta no existiera), pero por la vía del reembolso.
+  it('cambiar el estado a «cancelada» sin un reembolso no altera el corte: lo que resta es el reembolso', async () => {
+    await sell('7501', 2_000);
+    await sell('7502', 1_500);
+    const before = corte.cut().cut;
+    t.db.update(sales).set({ status: 'cancelada' }).where(eq(sales.folio, 1)).run();
+    expect(corte.cut().cut).toEqual(before);
+    expect(before.cashSalesCents).toBe(3_350);
+    expect(before.refundsCents).toBe(0);
+  });
+
+  it('cancelar con el servicio deja el corte como si la venta no existiera, con su línea de reembolsos', async () => {
     await sell('7501', 2_000);
     await sell('7502', 1_500);
     const first = t.db.select().from(sales).where(eq(sales.folio, 1)).get()!;
-    t.db.update(sales).set({ status: 'cancelada' }).where(eq(sales.id, first.id)).run();
+    ventas.cancelar({ saleId: first.id, refundId: randomUUID(), reason: 'se equivocó' });
     const { cut } = corte.cut();
-    expect(cut.cashSalesCents).toBe(1_500);
-    expect(cut.salesCount).toBe(1);
+    expect(cut.cashSalesCents).toBe(3_350);
+    expect(cut.salesCount).toBe(2);
+    expect(cut.refundsCents).toBe(1_850);
+    expect(cut.refundsCount).toBe(1);
+    expect(cut.expectedCents).toBe(50_000 + 3_350 - 1_850);
     expect(cut.profitCents).toBe(0);
     expect(cut.salesWithoutCostCents).toBe(1_500);
     expect(cut.departments).toEqual([{ departmentId: bebidas, name: expect.any(String), amountCents: 1_500 }]);
@@ -376,6 +395,23 @@ describe('la foto del corte no cambia', () => {
     expect(JSON.stringify(t.db.select().from(cashSessions).get())).toBe(before);
     expect(JSON.stringify(corte.historyDetail(id))).toBe(detailBefore);
     expect(corte.historyDetail(id).cut.cashSalesCents).toBe(3_350);
+  });
+});
+
+describe('fotos de antes de la D2', () => {
+  it('una foto sin reembolsos se lee con reembolsos en cero y no se recalcula', async () => {
+    await sell('7501', 2_000);
+    await corte.close(50_000 + 1_850, false);
+    const row = t.db.select().from(cashSessions).get()!;
+    // Se simula la foto vieja: sin `refundsCents` ni `refundsCount`.
+    const old = JSON.parse(JSON.stringify(row.cutSummary)) as { cut: Record<string, unknown> };
+    delete old.cut['refundsCents'];
+    delete old.cut['refundsCount'];
+    t.sqlite.prepare('UPDATE cash_sessions SET cut_summary = ? WHERE id = ?').run(JSON.stringify(old), row.id);
+    const detail = corte.historyDetail(row.id);
+    expect(detail.cut.refundsCents).toBe(0);
+    expect(detail.cut.refundsCount).toBe(0);
+    expect(detail.cut.expectedCents).toBe(51_850);
   });
 });
 

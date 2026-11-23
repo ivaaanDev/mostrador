@@ -6,18 +6,19 @@
 // main las pone en `null` (`redactCashCut`) en lo que responde y en lo que imprime. La foto del cierre las guarda siempre.
 //
 // El cierre es UNA transacción: cierra la `cash_session`, guarda la foto del corte y escribe `outbox`. Después del
-// cierre, un cambio en una venta (por ejemplo una cancelación de la D2) no altera la foto.
+// cierre, un cambio en una venta (por ejemplo una cancelación de la D2) no altera la foto: el reembolso se registra
+// en la caja abierta de ese momento, no en la ya cerrada.
 
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import {
-  buildCashCut, businessDate, can, cashDifference, redactCashCut, withdrawalCheck,
+  buildCashCut, businessDate, can, cashDifference, normalizeCashCut, redactCashCut, withdrawalCheck,
   type CashCut, type CashCutSnapshot, type CashCutView, type CashMovementType, type CashMovementView, type Permission,
 } from '@pos/core';
 import type { CashCloseResult, CashMovementResult, ClosedCashDetail, ClosedCashSummary, CurrentOperator, PrintResult } from '@pos/contracts';
 import type { Db } from '../db';
 import type { CashCutReceipt, Printer } from '../devices/printer';
-import { cashMovements, cashSessions, departments, operators, outbox, products, saleLines, sales } from '../db/schema';
+import { cashMovements, cashSessions, departments, operators, outbox, products, saleLines, saleRefundLines, saleRefunds, sales } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
 import type { CashService } from './cash';
@@ -274,7 +275,31 @@ export class CorteService {
       .leftJoin(departments, eq(departments.id, products.departmentId))
       .where(eq(sales.cashSessionId, session.id))
       .all();
-    return buildCashCut({ openingCents: session.openingCents, movements, sales: saleRows, lines });
+    // Reembolsos REGISTRADOS en esta caja (D2), sea de la caja que sea la venta. Se restan de lo vendido.
+    const refunds = q
+      .select({ id: saleRefunds.id, amountCents: saleRefunds.amountCents })
+      .from(saleRefunds)
+      .where(eq(saleRefunds.cashSessionId, session.id))
+      .all();
+    const refundLines = q
+      .select({
+        refundId: saleRefundLines.refundId, departmentId: departments.id, departmentName: departments.name,
+        amountCents: saleRefundLines.amountCents, costTotalCents: saleRefundLines.costTotalCents,
+      })
+      .from(saleRefundLines)
+      .innerJoin(saleRefunds, eq(saleRefunds.id, saleRefundLines.refundId))
+      .innerJoin(saleLines, eq(saleLines.id, saleRefundLines.saleLineId))
+      .leftJoin(products, eq(products.id, saleLines.productId))
+      .leftJoin(departments, eq(departments.id, products.departmentId))
+      .where(eq(saleRefunds.cashSessionId, session.id))
+      .all();
+    return buildCashCut({ openingCents: session.openingCents, movements, sales: saleRows, lines, refunds, refundLines });
+  }
+
+  /** El efectivo esperado de la caja abierta (nulo si no hay). Dentro de una transacción, la valida con lo que hay ahí. */
+  expectedCents(q: Q = this.db): number | null {
+    const open = this.#openSession(q);
+    return open ? this.#cutFor(q, open).expectedCents : null;
   }
 
   #closed(sessionId: string): { summary: ClosedCashSummary; snapshot: CashCutSnapshot } {
@@ -300,7 +325,8 @@ export class CorteService {
         openedByName: row.openedByName, closedByName: row.closedByName,
         expectedCents, countedCents, differenceCents: countedCents - expectedCents,
       },
-      snapshot: row.cutSummary,
+      // Una foto de antes de la D2 no trae reembolsos: se lee como cero.
+      snapshot: { ...row.cutSummary, cut: normalizeCashCut(row.cutSummary.cut) },
     };
   }
 

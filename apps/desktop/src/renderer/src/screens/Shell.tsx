@@ -10,10 +10,11 @@ import { Bitacora } from './Bitacora';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
 import { Productos } from './Productos';
+import { Ventas } from './Ventas';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'productos' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
+type View = 'venta' | 'ventas' | 'productos' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash } = useAppState();
@@ -23,6 +24,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
   const g = SHORTCUTS.global;
   const tabs: Array<{ id: View; label: string; key: string | undefined; visible: boolean }> = [
     { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
+    { id: 'ventas', label: g.ventasDelDia.label, key: shortcutLabel('global', 'ventasDelDia'), visible: can(operator, 'venta.verDelDia') },
     { id: 'productos', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: can(operator, 'caja.corte') },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
@@ -69,6 +71,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
 
       <main className="content">
         {view === 'venta' ? <Venta operator={operator} /> : null}
+        {view === 'ventas' && can(operator, 'venta.verDelDia') ? <Ventas operator={operator} /> : null}
         {view === 'productos' && can(operator, 'inventario.ver') ? <Productos operator={operator} /> : null}
         {view === 'caja' ? <Caja operator={operator} /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}

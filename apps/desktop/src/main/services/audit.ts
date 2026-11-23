@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db';
 import { auditLog, outbox } from '../db/schema';
+import type { Tx } from './stock';
 
 export interface AuditEntry {
   readonly action: string;
@@ -18,18 +19,21 @@ export type Audit = (entry: AuditEntry) => void;
  */
 export function createAudit(db: Db): Audit {
   return (entry) => {
-    const row = {
-      id: randomUUID(),
-      at: new Date().toISOString(),
-      operatorId: entry.operatorId ?? null,
-      action: entry.action,
-      entity: entry.entity ?? null,
-      entityId: entry.entityId ?? null,
-      data: entry.data ?? null,
-    };
-    db.transaction((tx) => {
-      tx.insert(auditLog).values(row).run();
-      tx.insert(outbox).values({ entity: 'audit_log', entityId: row.id, op: 'upsert', payload: row, createdAt: row.at }).run();
-    });
+    db.transaction((tx) => writeAudit(tx, entry));
   };
+}
+
+/** Lo mismo, pero dentro de una transacción que ya está abierta (por ejemplo la de un reembolso). */
+export function writeAudit(tx: Tx, entry: AuditEntry, at: string = new Date().toISOString()): void {
+  const row = {
+    id: randomUUID(),
+    at,
+    operatorId: entry.operatorId ?? null,
+    action: entry.action,
+    entity: entry.entity ?? null,
+    entityId: entry.entityId ?? null,
+    data: entry.data ?? null,
+  };
+  tx.insert(auditLog).values(row).run();
+  tx.insert(outbox).values({ entity: 'audit_log', entityId: row.id, op: 'upsert', payload: row, createdAt: row.at }).run();
 }
