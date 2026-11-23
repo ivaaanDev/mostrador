@@ -753,3 +753,46 @@ test('cinco contraseñas incorrectas bloquean al cajero; la correcta tampoco ent
   await typePassword('clave-rosa-1');
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });
+
+test('Bitácora: escanear, borrar un renglón y cobrar el resto → solo el renglón borrado; el cajero ni la ve ni la consulta', async () => {
+  // Rosa (cajero) no ve la pestaña y main le niega el reporte.
+  await expect(page.getByRole('button', { name: /Bitácora/ })).toHaveCount(0);
+  expect(await invoke('bitacora.report', { date: '2026-11-24', operatorId: null })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+
+  // Las pruebas de antes ya borraron cosas hoy: se mide lo que cambia con esta venta.
+  await page.getByRole('button', { name: /Bitácora/ }).click();
+  const table = page.getByRole('table', { name: 'No cobrado' });
+  const rows = table.locator('tbody tr');
+  await expect(page.getByTestId('bitacora-day-total')).toBeVisible();
+  const rowsBefore = await rows.count();
+  const papitasBefore = await rows.filter({ hasText: 'Papitas' }).count();
+  const totalBefore = toCents((await page.getByTestId('bitacora-day-total').locator('strong').innerText()));
+  await page.getByRole('button', { name: /Ventas/ }).click();
+
+  await scan(PAPITAS);
+  await scan(AGUA);
+  await expect(lineCodes()).toHaveText([PAPITAS, AGUA]);
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.press('Delete'); // borra el último renglón escaneado (agua)
+  await expect(lineCodes()).toHaveText([PAPITAS]);
+  const aguaCents = 1200; // «Agua mineral 600 ml» se dio de alta a $12.00
+  await page.keyboard.press('F12');
+  await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
+  await page.keyboard.press('F2');
+  await expect(cobroDialog()).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Bitácora/ }).click();
+  await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
+  await expect(rows).toHaveCount(rowsBefore + 1);
+  const nueva = rows.filter({ hasText: 'Agua mineral' }).last();
+  await expect(nueva).toContainText('Renglón borrado');
+  await expect(nueva).toContainText(money(aguaCents));
+  expect(toCents(await page.getByTestId('bitacora-day-total').locator('strong').innerText())).toBe(totalBefore + aguaCents);
+  // Lo que se cobró (papitas) no suma ninguna fila.
+  await expect(rows.filter({ hasText: 'Papitas' })).toHaveCount(papitasBefore);
+});

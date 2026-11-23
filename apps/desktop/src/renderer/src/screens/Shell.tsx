@@ -6,13 +6,14 @@ import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
 import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
+import { Bitacora } from './Bitacora';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
 import { Productos } from './Productos';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'productos' | 'caja' | 'usuarios' | 'diagnostico';
+type View = 'venta' | 'productos' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash } = useAppState();
@@ -25,6 +26,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'productos', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: true },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
+    { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
@@ -70,6 +72,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'productos' && can(operator, 'inventario.ver') ? <Productos operator={operator} /> : null}
         {view === 'caja' ? <Caja /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
+        {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}
         {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}
       </main>
 

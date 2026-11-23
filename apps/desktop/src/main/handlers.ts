@@ -94,6 +94,7 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
 
     // El servicio revisa sesión, permiso y caja abierta por su cuenta; main recalcula el total desde el ticket guardado.
     'sales.charge': { permission: 'venta.cobrar', run: (input) => s.sales.charge(input) },
+    'bitacora.report': { permission: 'reportes.bitacora', run: ({ date, operatorId }) => s.bitacora.report(date, operatorId) },
 
     'devices.status': { auth: 'publico', run: () => s.devices.status() },
     'devices.reportTestScan': { run: ({ code, avgGapMs }) => s.devices.reportTestScan(code, avgGapMs) },
