@@ -104,6 +104,11 @@ export class TicketService {
     return this.#openTickets(this.db).some((t) => t.data.lines.length > 0);
   }
 
+  /** Tickets abiertos con renglones. Al cerrar la caja se avisa cuántos pasan a la siguiente. */
+  openTicketCount(q: Q = this.db): number {
+    return this.#openTickets(q).filter((t) => t.data.lines.length > 0).length;
+  }
+
   // ---------------------------------------------------------------- cobro (lo usa SalesService, dentro de SU transacción)
 
   /** Un ticket abierto por id, o undefined. */

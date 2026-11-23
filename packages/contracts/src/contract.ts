@@ -3,7 +3,7 @@
 // siempre los decide main con la base de datos.
 
 import { z } from 'zod';
-import type { BitacoraReport, PriceMode, Role, TicketUnit } from '@pos/core';
+import type { BitacoraReport, CashCut, CashCutView, CashMovementView, PriceMode, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
@@ -22,6 +22,11 @@ const RoleSchema = z.enum(['admin', 'cajero']);
 const PermissionList = z.array(z.string().max(64)).max(64);
 /** Efectivo inicial: centavos, entero, hasta $100,000. */
 const Cents = z.number().int('El monto debe ser en centavos enteros.').min(0).max(10_000_000);
+const CashMovementInput = z.object({
+  movementId: Id,
+  amountCents: Cents.min(1, 'El monto debe ser mayor que cero.'),
+  reason: z.string().trim().min(1, 'Escribe el motivo.').max(120, 'El motivo es de hasta 120 letras.'),
+});
 
 /** Precio o costo: centavos enteros, hasta $100,000. */
 const Money = z.number().int('El importe debe ser en centavos enteros.').min(0, 'El importe no puede ser negativo.').max(10_000_000);
@@ -281,6 +286,45 @@ export interface SaleResult {
   readonly state: TicketState;
 }
 
+// ---------------------------------------------------------------- caja y corte
+
+export interface CashMovementResult {
+  readonly movement: CashMovementView;
+  /** Efectivo esperado en caja después del movimiento. */
+  readonly expectedCents: number;
+}
+
+export interface CashCloseResult extends CashCutView {
+  readonly countedCents: number;
+  readonly differenceCents: number;
+  /** Aviso al intentar imprimir; null si no se pidió imprimir o salió bien. */
+  readonly printWarning: string | null;
+}
+
+/** Una caja ya cerrada, tomada de la foto del corte. */
+export interface ClosedCashSummary {
+  readonly id: string;
+  readonly businessDate: string;
+  readonly openedAt: string;
+  readonly closedAt: string;
+  readonly openedByName: string;
+  readonly closedByName: string;
+  readonly expectedCents: number;
+  readonly countedCents: number;
+  readonly differenceCents: number;
+}
+
+export interface ClosedCashDetail extends ClosedCashSummary {
+  /** La foto, sin recalcular. Sin ganancia ni departamentos si el usuario no tiene `reportes.ver`. */
+  readonly cut: CashCut;
+  readonly openTickets: number;
+}
+
+export interface PrintResult {
+  /** Por ejemplo «Impresora no configurada»; null si salió bien. */
+  readonly printWarning: string | null;
+}
+
 export type DeviceState = 'sin-probar' | 'listo' | 'sin-configurar' | 'desconectado' | 'error';
 
 export interface DeviceStatus {
@@ -330,6 +374,22 @@ export const contract = {
 
   'cash.status': channel<CashStatus>()(Empty),
   'cash.open': channel<CashStatus>()(z.object({ openingCents: Cents })),
+  /**
+   * Entrada o salida de efectivo. `movementId` nace al abrir el diálogo: repetir la llamada no duplica el movimiento.
+   * Main revisa que una salida no sea mayor que el efectivo esperado.
+   */
+  'cash.entrada': channel<CashMovementResult>()(CashMovementInput),
+  'cash.salida': channel<CashMovementResult>()(CashMovementInput),
+  /** El corte de la caja abierta, sin cerrar. Con `countedCents`, main calcula la diferencia (no escribe nada). */
+  'cash.cut': channel<CashCutView>()(z.object({ countedCents: Cents.optional() })),
+  /** Cierra la caja con el efectivo contado. Una transacción; guarda la foto del corte. */
+  'cash.close': channel<CashCloseResult>()(z.object({ countedCents: Cents, print: z.boolean() })),
+  /** Imprime el corte de la caja abierta. */
+  'cash.printCut': channel<PrintResult>()(Empty),
+  /** Cajas cerradas, de la más reciente a la más vieja (máximo 60). */
+  'cash.history': channel<ClosedCashSummary[]>()(z.object({ limit: z.number().int().min(1).max(60).optional() })),
+  'cash.historyDetail': channel<ClosedCashDetail>()(z.object({ sessionId: Id })),
+  'cash.reprint': channel<PrintResult>()(z.object({ sessionId: Id })),
 
   'users.list': channel<UserSummary[]>()(Empty),
   'users.create': channel<UserSummary>()(z.object({

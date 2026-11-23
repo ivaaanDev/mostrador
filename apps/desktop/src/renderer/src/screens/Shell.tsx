@@ -24,7 +24,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
   const tabs: Array<{ id: View; label: string; key: string | undefined; visible: boolean }> = [
     { id: 'venta', label: g.ventas.label, key: shortcutLabel('global', 'ventas'), visible: true },
     { id: 'productos', label: g.productos.label, key: shortcutLabel('global', 'productos'), visible: can(operator, 'inventario.ver') },
-    { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: true },
+    { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: can(operator, 'caja.corte') },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
@@ -70,7 +70,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
       <main className="content">
         {view === 'venta' ? <Venta operator={operator} /> : null}
         {view === 'productos' && can(operator, 'inventario.ver') ? <Productos operator={operator} /> : null}
-        {view === 'caja' ? <Caja /> : null}
+        {view === 'caja' ? <Caja operator={operator} /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}
         {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}

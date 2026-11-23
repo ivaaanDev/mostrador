@@ -45,6 +45,11 @@ export class CashService {
       .orderBy(desc(cashSessions.openedAt)).limit(1).get()?.id ?? null;
   }
 
+  /** Avisa a la ventana el estado actual (después de cerrar la caja). */
+  notify(): void {
+    this.onChange(this.status());
+  }
+
   isOpen(): boolean {
     return this.status().session !== null;
   }

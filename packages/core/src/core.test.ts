@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS, PERMISSIONS, ScanDetector, businessDate, calibrateMaxGap, can, compareCash,
-  defaultCashierPermissions, expectedCash, gramsForAmount, grantableToCashier, isPasswordScan, lineAmount, parseKilos,
+  defaultCashierPermissions, gramsForAmount, grantableToCashier, isPasswordScan, lineAmount, parseKilos,
   parsePesos, sanitizeCashierPermissions,
 } from './index';
 import type { ScanStep } from './index';
@@ -92,14 +92,10 @@ describe('permisos', () => {
 });
 
 describe('caja', () => {
-  it('calcula lo esperado y la diferencia', () => {
-    const expected = expectedCash({
-      opening: 50000, cashSales: 380000, cashRefunds: 2000, inflows: 0, expenses: 47400, withdrawals: 200000,
-    });
-    expect(expected).toBe(180600);
-    expect(compareCash(180600, expected)).toEqual({ kind: 'cuadra' });
-    expect(compareCash(178600, expected)).toEqual({ kind: 'faltante', amount: 2000 });
-    expect(compareCash(181100, expected)).toEqual({ kind: 'sobrante', amount: 500 });
+  it('compara lo contado con lo esperado', () => {
+    expect(compareCash(180600, 180600)).toEqual({ kind: 'cuadra' });
+    expect(compareCash(178600, 180600)).toEqual({ kind: 'faltante', amount: 2000 });
+    expect(compareCash(181100, 180600)).toEqual({ kind: 'sobrante', amount: 500 });
   });
 });
 

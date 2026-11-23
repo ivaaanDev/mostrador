@@ -132,7 +132,7 @@ export class CatalogService {
       searchText: normalizeText(input.description),
       departmentId: input.departmentId,
       unit: input.unit,
-      costCents: input.costCents,
+      costCents: noCostIfZero(input.costCents),
       priceCents: input.priceCents,
       wholesalePriceCents: input.wholesalePriceCents,
       minStock: input.minStock,
@@ -174,7 +174,7 @@ export class CatalogService {
       searchText: normalizeText(input.description),
       departmentId: input.departmentId,
       unit: input.unit,
-      costCents: input.costCents,
+      costCents: noCostIfZero(input.costCents),
       priceCents: input.priceCents,
       wholesalePriceCents: input.wholesalePriceCents,
       minStock: input.minStock,
@@ -372,7 +372,10 @@ export class CatalogService {
   }
 }
 
+/** Costo 0 es «sin costo» (igual que en el importador): así «con costo» siempre significa que hay un costo real. */
+export const noCostIfZero = (costCents: number | null): number | null => (costCents === 0 ? null : costCents);
+
 export function warningsFor(input: { costCents: number | null; priceCents: number }): string[] {
-  if (input.costCents === null) return [WARN_NO_COST];
+  if (input.costCents === null || input.costCents === 0) return [WARN_NO_COST];
   return input.priceCents < input.costCents ? [WARN_BELOW_COST] : [];
 }

@@ -36,6 +36,13 @@
       "when": 1795404503448,
       "tag": "0004_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1795412360396,
+      "tag": "0005_caja",
+      "breakpoints": true
     }
   ]
 }

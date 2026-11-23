@@ -15,6 +15,7 @@ import { BackupService } from './backup';
 import { BitacoraService } from './bitacora';
 import { CashService } from './cash';
 import { CatalogService } from './catalog';
+import { CorteService } from './corte';
 import { ImportService } from './import';
 import { SalesService } from './sales';
 import { createSettings, type Settings } from './settings';
@@ -36,6 +37,7 @@ export interface AppServices {
   readonly ticket: TicketService;
   readonly sales: SalesService;
   readonly bitacora: BitacoraService;
+  readonly corte: CorteService;
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
@@ -63,11 +65,13 @@ export function createServices(deps: {
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
   const ticket = new TicketService(deps.db, audit, auth, cash, (state) => deps.emit('ticket.changed', state));
+  const printer = new NullPrinter();
   const sales = new SalesService(
-    deps.db, audit, auth, cash, ticket, new NullPrinter(), () => settings.get('device_id'),
+    deps.db, audit, auth, cash, ticket, printer, () => settings.get('device_id'),
     (state) => deps.emit('ticket.changed', state),
   );
   const bitacora = new BitacoraService(deps.db, auth);
+  const corte = new CorteService(deps.db, audit, auth, cash, ticket, printer);
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
@@ -84,6 +88,7 @@ export function createServices(deps: {
     ticket,
     sales,
     bitacora,
+    corte,
     devices,
     updater,
     backup,

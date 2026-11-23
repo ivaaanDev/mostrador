@@ -863,3 +863,116 @@ test('una lectura COMPLETA mientras Venta dice «Cargando la venta…» se agreg
   }
   expect(await invoke('ticket.delete')).toMatchObject({ ok: true });
 });
+
+test('caja: abrir con $500, vender, entrada $100, salida $50, corte con los números exactos, cerrar con otro contado y volver a pedir el efectivo inicial', async () => {
+  const closeCurrentCash = async () => {
+    await page.getByRole('button', { name: /Corte/ }).click();
+    await expect(page.getByRole('heading', { name: 'Caja y corte' })).toBeVisible();
+    const expected = toCents(await page.getByTestId('cut-expected').first().innerText());
+    await page.getByLabel('Efectivo contado').fill(String(expected / 100));
+    await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(page.getByTestId('cut-difference')).toHaveText('Cuadra');
+    await page.getByRole('button', { name: 'Cerrar corte', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+  };
+
+  // Las pruebas de antes dejaron una caja abierta con ventas: se cierra para partir de $500 exactos.
+  await closeCurrentCash();
+  await page.getByLabel('Efectivo inicial').fill('500');
+  await page.getByRole('button', { name: 'Abrir caja' }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+
+  // Una venta de $18.50 (papitas, sin costo registrado en esta prueba).
+  await scan(PAPITAS);
+  await expect(lineCodes()).toHaveText([PAPITAS]);
+  await page.keyboard.press('F12');
+  await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
+  await page.keyboard.press('F2');
+  await expect(cobroDialog()).toHaveCount(0);
+  await expect(cambioVenta()).toContainText('cobrada');
+
+  // F7: entrada de $100.
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.press('F7');
+  const entrada = page.getByRole('dialog', { name: 'Entrada de efectivo' });
+  await expect(entrada).toBeVisible();
+  await entrada.getByLabel('Monto').fill('100');
+  await entrada.getByLabel('Motivo').fill('Cambio del dueño');
+  await page.keyboard.press('Enter');
+  await expect(entrada).toHaveCount(0);
+  await expect(aviso()).toContainText('Entrada registrada: $100.00');
+
+  // F8: una salida mayor que lo que hay se rechaza con un mensaje claro y el diálogo sigue abierto; una de $50 pasa.
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.press('F8');
+  const salida = page.getByRole('dialog', { name: 'Salida de efectivo' });
+  await expect(salida).toBeVisible();
+  await salida.getByLabel('Monto').fill('9999');
+  await salida.getByLabel('Motivo').fill('Demasiado');
+  await page.keyboard.press('Enter');
+  await expect(salida.getByRole('alert')).toContainText('No hay tanto efectivo en caja');
+  await salida.getByLabel('Monto').fill('50');
+  await salida.getByLabel('Motivo').fill('Pago a proveedor');
+  await page.keyboard.press('Enter');
+  await expect(salida).toHaveCount(0);
+  await expect(aviso()).toContainText('Salida registrada: $50.00');
+
+  // El corte: 500.00 + 100.00 + 18.50 − 50.00 = 568.50. Mary tiene reportes.ver, así que ve departamentos y ganancia.
+  await page.getByRole('button', { name: /Corte/ }).click();
+  await expect(page.getByTestId('cut-opening')).toHaveText('$500.00');
+  await expect(page.getByTestId('cut-inflows')).toHaveText('$100.00');
+  await expect(page.getByTestId('cut-sales')).toHaveText('$18.50');
+  await expect(page.getByTestId('cut-outflows')).toHaveText('$50.00');
+  await expect(page.getByTestId('cut-expected')).toHaveText('$568.50');
+  const movimientos = page.getByRole('table', { name: 'Entradas y salidas de efectivo' }).locator('tbody tr');
+  await expect(movimientos).toHaveCount(2);
+  await expect(movimientos.nth(0)).toContainText('Cambio del dueño');
+  await expect(movimientos.nth(0)).toContainText('Doña Mary');
+  await expect(movimientos.nth(1)).toContainText('Pago a proveedor');
+  await expect(movimientos.nth(1)).toContainText('−$50.00');
+  await expect(page.getByRole('table', { name: 'Ventas por departamento' })).toContainText('Sin departamento');
+  await expect(page.getByTestId('cut-profit')).toHaveText('$0.00');
+  await expect(page.getByTestId('cut-no-cost')).toHaveText('$18.50');
+
+  // Consultar no cierra nada: la caja sigue abierta.
+  expect(await invoke('cash.status')).toMatchObject({ ok: true, data: { session: { openingCents: 50_000 } } });
+
+  // Cerrar con un contado distinto ($560.00): faltan $8.50. Cambiar el contado vuelve a pedir la revisión.
+  await page.getByLabel('Efectivo contado').fill('560');
+  await page.getByRole('button', { name: 'Revisar' }).click();
+  await expect(page.getByTestId('cut-counted')).toHaveText('$560.00');
+  await expect(page.getByTestId('cut-difference')).toHaveText('Faltan $8.50');
+  await page.getByLabel('Efectivo contado').fill('561');
+  await expect(page.getByRole('status', { name: 'Revisión del corte' })).toHaveCount(0);
+  await page.getByLabel('Efectivo contado').fill('560');
+  await page.getByRole('button', { name: 'Revisar' }).click();
+  await expect(page.getByTestId('cut-difference')).toHaveText('Faltan $8.50');
+  await page.getByRole('button', { name: 'Cerrar corte', exact: true }).click();
+
+  // La app vuelve a pedir el efectivo inicial y main no deja vender mientras no se abra otra caja.
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+  expect(await invoke('cash.status')).toMatchObject({ ok: true, data: { session: null } });
+  expect(await invoke('ticket.addBarcode', { code: PAPITAS, source: 'teclado' })).toMatchObject({ ok: false, error: { code: 'CONFLICTO' } });
+  expect(await invoke('cash.history', { limit: 60 })).toMatchObject({
+    ok: true, data: [{ expectedCents: 56_850, countedCents: 56_000, differenceCents: -850, openedByName: 'Doña Mary', closedByName: 'Doña Mary' }, expect.anything()],
+  });
+
+  // Se abre otra caja y el corte cerrado queda en «Cortes anteriores», con su detalle de solo lectura.
+  await page.getByLabel('Efectivo inicial').fill('200');
+  await page.getByRole('button', { name: 'Abrir caja' }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await page.getByRole('button', { name: /Corte/ }).click();
+  const anteriores = page.getByRole('table', { name: 'Cortes anteriores' });
+  const ultimo = anteriores.locator('tbody tr').first();
+  await expect(ultimo).toContainText('Faltan $8.50');
+  await expect(ultimo).toContainText('$568.50');
+  await ultimo.getByRole('button', { name: 'Ver' }).click();
+  const detalle = page.getByRole('article', { name: 'Detalle del corte' });
+  await expect(detalle).toContainText('Faltan $8.50');
+  await expect(detalle).toContainText('Pago a proveedor');
+  await detalle.getByRole('button', { name: 'Reimprimir' }).click();
+  await expect(aviso()).toContainText('Impresora no configurada');
+
+  await page.getByRole('button', { name: /Ventas/ }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});

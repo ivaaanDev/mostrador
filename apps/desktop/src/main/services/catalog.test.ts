@@ -121,6 +121,19 @@ describe('alta y edición de productos', () => {
     expect(catalog.create(input({ description: 'Normal' })).warnings).toEqual([]);
   });
 
+  it('costo 0 se guarda como «sin costo» (null), al crear y al editar, y avisa', () => {
+    const created = catalog.create(input({ description: 'Gratis', costCents: 0 }));
+    expect(created.warnings).toEqual([WARN_NO_COST]);
+    const stored = () => t.db.select({ cost: products.costCents }).from(products).where(eq(products.id, created.product.id)).get()!.cost;
+    expect(stored()).toBeNull();
+
+    catalog.update({ ...input({ description: 'Gratis', costCents: 700 }), id: created.product.id });
+    expect(stored()).toBe(700);
+    const back = catalog.update({ ...input({ description: 'Gratis', costCents: 0 }), id: created.product.id });
+    expect(stored()).toBeNull();
+    expect(back.warnings).toEqual([WARN_NO_COST]);
+  });
+
   it('un precio negativo no entra, ni por el servicio ni por la base', () => {
     expect(() => catalog.create(input({ priceCents: -1 }))).toThrow();
     expect(t.db.select().from(products).all()).toHaveLength(0);
