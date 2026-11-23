@@ -796,3 +796,44 @@ test('Bitácora: escanear, borrar un renglón y cobrar el resto → solo el reng
   // Lo que se cobró (papitas) no suma ninguna fila.
   await expect(rows.filter({ hasText: 'Papitas' })).toHaveCount(papitasBefore);
 });
+
+test('una lectura justo después de volver a Venta no se pierde, aunque la pantalla aún esté cargando', async () => {
+  for (let i = 1; i <= 6; i++) {
+    await page.getByRole('button', { name: /Bitácora/ }).click();
+    await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
+    await page.getByRole('button', { name: /Ventas/ }).click();
+    await scan(PAPITAS); // sin esperar a que Venta termine de cargar ni de enfocar el buscador
+    await expect.poll(async () => {
+      const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ qty: number }> } } };
+      return r.data.active.lines[0]?.qty ?? 0;
+    }, { message: `la lectura ${i} se perdió` }).toBe(i);
+  }
+  await expect(lineCodes()).toHaveCount(1);
+  expect(await invoke('ticket.delete')).toMatchObject({ ok: true });
+});
+
+test('si el foco pasa al buscador a media lectura, la lectura entera se agrega y ningún campo queda con restos', async () => {
+  // Pasa al volver a Venta: mientras muestra «Cargando…» no hay buscador; cuando aparece toma el foco con la ráfaga ya empezada
+  // (en el CI de Windows se perdió así la primera lectura). Aquí se provoca directo: la primera mitad cae en otro campo
+  // y el buscador toma el foco para la segunda mitad.
+  await page.evaluate(() => {
+    const other = document.createElement('input');
+    other.id = 'otro-campo';
+    other.setAttribute('aria-label', 'Otro campo');
+    document.body.append(other);
+    other.focus();
+  });
+  await page.keyboard.type(PAPITAS.slice(0, 6), { delay: 4 });
+  await page.getByLabel(BUSCAR).focus();
+  await page.keyboard.type(PAPITAS.slice(6), { delay: 4 });
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => {
+    const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ code: string | null; qty: number }> } } };
+    return r.data.active.lines.map((l) => `${l.code}×${l.qty}`);
+  }).toEqual([`${PAPITAS}×1`]);
+  await expect(page.getByLabel(BUSCAR)).toHaveValue('');
+  await expect(page.locator('#otro-campo')).toHaveValue('');
+  await expect(page.getByText(/no está en el catálogo/)).toHaveCount(0);
+  await page.evaluate(() => document.getElementById('otro-campo')?.remove());
+  expect(await invoke('ticket.delete')).toMatchObject({ ok: true });
+});

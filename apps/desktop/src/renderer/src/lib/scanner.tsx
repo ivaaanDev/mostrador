@@ -68,6 +68,16 @@ function restoreSnapshot(snapshot: Snapshot | null): void {
   }
 }
 
+/** Quita del campo el final de `code` que alcanzó a escribirse (la parte que llegó después de que el campo tomó el foco). */
+function stripCodeTail(el: HTMLInputElement, code: string): void {
+  let n = Math.min(code.length, el.value.length);
+  while (n > 0 && !el.value.endsWith(code.slice(-n))) n -= 1;
+  if (n === 0) return;
+  const proto = Object.getPrototypeOf(el) as object;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, el.value.slice(0, el.value.length - n));
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; children: ReactNode }) {
   const stack = useRef<ScanHandler[]>([]);
   const lastScan = useRef<{ code: string; at: number } | null>(null);
@@ -100,7 +110,13 @@ export function ScannerProvider({ maxGapMs, children }: { maxGapMs: number; chil
       // Se recuerda siempre, también cuando la lectura entra a un campo: el campo decide con esto si fue escáner o teclado.
       lastScan.current = { code: step.code, at: performance.now() };
       const active = document.activeElement;
-      if (active instanceof HTMLElement && active.dataset['scan'] === 'field') return;
+      if (active instanceof HTMLElement && active.dataset['scan'] === 'field') {
+        // Lectura completa en el campo: él la maneja. Si el foco llegó a media lectura (Venta termina de cargar y el buscador
+        // toma el foco), el campo solo tiene el final del código y la primera parte cayó en otro lado: se deshace todo y
+        // la lectura entera va a la pantalla, para que no se pierda ni se busque un pedazo.
+        if (!(active instanceof HTMLInputElement) || active.value.endsWith(step.code)) return;
+        stripCodeTail(active, step.code);
+      }
 
       e.preventDefault();
       e.stopPropagation();
