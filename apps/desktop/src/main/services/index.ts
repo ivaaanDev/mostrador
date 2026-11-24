@@ -17,6 +17,7 @@ import { CashService } from './cash';
 import { CatalogService } from './catalog';
 import { CorteService } from './corte';
 import { ImportService } from './import';
+import { InventoryService } from './inventory';
 import { SalesService } from './sales';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
@@ -35,6 +36,7 @@ export interface AppServices {
   readonly cash: CashService;
   readonly catalog: CatalogService;
   readonly inventoryImport: ImportService;
+  readonly inventory: InventoryService;
   readonly ticket: TicketService;
   readonly sales: SalesService;
   readonly bitacora: BitacoraService;
@@ -66,6 +68,7 @@ export function createServices(deps: {
   const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
+  const inventory = new InventoryService(deps.db, audit, auth, catalog);
   const ticket = new TicketService(deps.db, audit, auth, cash, (state) => deps.emit('ticket.changed', state));
   const printer = new NullPrinter();
   const sales = new SalesService(
@@ -88,6 +91,7 @@ export function createServices(deps: {
     cash,
     catalog,
     inventoryImport,
+    inventory,
     ticket,
     sales,
     bitacora,

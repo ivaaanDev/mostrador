@@ -117,6 +117,30 @@ export interface ProductSummary {
   readonly active: boolean;
 }
 
+/** Resultado de una entrada o un ajuste de inventario. `qty` con signo; `stockQty` es la existencia después. */
+export interface StockMovementResult {
+  readonly id: string;
+  readonly productId: string;
+  readonly type: 'entrada' | 'ajuste';
+  readonly qty: number;
+  readonly costCents: number | null;
+  readonly reason: string | null;
+  readonly unit: ProductUnitName;
+  readonly stockQty: number;
+}
+
+/** Producto bajo en inventario. Cantidades en piezas, o gramos si es granel. */
+export interface LowStockItem {
+  readonly id: string;
+  readonly description: string;
+  readonly departmentId: string;
+  readonly departmentName: string;
+  readonly unit: ProductUnitName;
+  readonly stockQty: number;
+  readonly minStock: number;
+  readonly missingQty: number;
+}
+
 /** La ficha completa, solo para quien tiene `inventario.ver`. */
 export interface ProductDetail extends ProductSummary {
   readonly costCents: number | null;
@@ -479,6 +503,23 @@ export const contract = {
   'products.create': channel<ProductSaveResult>()(z.object(ProductFields)),
   'products.update': channel<ProductSaveResult>()(z.object({ id: Id, ...ProductFields, active: z.boolean().optional() })),
   'products.setActive': channel<ProductDetail>()(z.object({ id: Id, active: z.boolean() })),
+
+  /** Llegada de mercancía (`inventario.ajustar`). `qty` en piezas, o gramos si es granel. `movementId` nace al abrir el diálogo. */
+  'inventory.add': channel<StockMovementResult>()(z.object({
+    movementId: Id,
+    productId: Id,
+    qty: z.number().int('La cantidad debe ser entera.').min(1, 'La cantidad debe ser mayor que cero.').max(100_000_000),
+    costCents: Cents.nullable(),
+  })),
+  /** Ajuste por conteo (`inventario.ajustar`): se manda la existencia CONTADA; main calcula la diferencia. */
+  'inventory.count': channel<StockMovementResult>()(z.object({
+    movementId: Id,
+    productId: Id,
+    countedQty: z.number().int('La cantidad debe ser entera.').min(0, 'El conteo no puede ser negativo.').max(100_000_000),
+    reason: z.string().trim().min(1, 'Escribe el motivo.').max(120, 'El motivo es de hasta 120 letras.'),
+  })),
+  /** Productos bajos en inventario (`inventario.ver`). Solo lectura. */
+  'inventory.low': channel<LowStockItem[]>()(z.object({ departmentId: Id.nullable() })),
 
   'departments.list': channel<Department[]>()(Empty),
   'departments.create': channel<Department>()(z.object({ name: DepartmentName })),

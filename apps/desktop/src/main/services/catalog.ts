@@ -193,6 +193,14 @@ export class CatalogService {
     return { before: current, after: this.#detail(tx, updated) };
   }
 
+  /** Último costo de una llegada de mercancía (D3). En la transacción de quien llama; costo 0 = sin costo, no cambia nada. */
+  setLastCostIn(tx: Tx, productId: string, costCents: number | null, at: string): void {
+    if (costCents === null || costCents === 0) return;
+    this.#find(tx, productId);
+    const updated = tx.update(products).set({ costCents, updatedAt: at }).where(eq(products.id, productId)).returning().get();
+    this.#queueProduct(tx, updated, this.#codesOf(tx, productId));
+  }
+
   setActive(id: string, active: boolean): ProductDetail {
     const actor = this.#actor();
     const at = new Date(this.now()).toISOString();

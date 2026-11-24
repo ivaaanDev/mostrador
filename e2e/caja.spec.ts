@@ -708,6 +708,9 @@ test('un cajero sin permiso de inventario no entra a F3, y main le niega los usu
   await page.keyboard.press('F3');
   await expect(page.locator('.toast[data-visible]')).toContainText('no tiene permiso para entrar a Productos');
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await page.keyboard.press('F4');
+  await expect(page.locator('.toast[data-visible]')).toContainText('no tiene permiso para entrar a Inventario');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Usuarios/ })).toHaveCount(0);
 
   expect(await invoke('users.list')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
@@ -1076,4 +1079,104 @@ test('ventas del día: vender 3 productos, devolver 1 (existencia y corte), canc
   const sale = ((await invoke('sales.list', { folio })) as { data: Array<{ id: string }> }).data[0]!;
   expect(await invoke('sales.cancel', { saleId: sale.id, refundId: crypto.randomUUID(), reason: 'otra vez' }))
     .toMatchObject({ ok: false, error: { code: 'CONFLICTO' } });
+});
+
+test('inventario (F4): agregar 10 piezas con costo, ajuste por conteo y producto bajo', async () => {
+  const created = await invoke('products.create', {
+    description: 'D3 Café molido', departmentId: NO_DEPARTMENT_ID, unit: 'pieza', costCents: 1000, priceCents: 3000,
+    wholesalePriceCents: null, minStock: 5, barcodes: ['2000000000031'],
+  });
+  expect(created).toMatchObject({ ok: true });
+
+  await osKey('F4');
+  await expect(page.getByRole('heading', { name: 'Inventario', exact: true })).toBeVisible();
+  await page.getByLabel('Buscar producto').fill('d3 cafe');
+  const fila = page.getByRole('table', { name: 'Productos para inventario' }).getByRole('row', { name: /D3 Café molido/ });
+  await expect(fila).toContainText('0 pz');
+
+  // Agregar 10 piezas con costo $12.50.
+  await fila.getByRole('button', { name: 'Agregar' }).click();
+  const agregar = page.getByRole('dialog', { name: 'Agregar a inventario' });
+  await agregar.getByLabel('Piezas que llegaron').fill('10');
+  await agregar.getByLabel(/Costo por pieza/).fill('12.50');
+  await agregar.getByRole('button', { name: 'Agregar', exact: true }).click();
+  await expect(agregar).toHaveCount(0);
+  await expect(fila).toContainText('10 pz');
+  await expect(page.getByRole('table', { name: 'Productos bajos' })).not.toContainText('D3 Café molido');
+
+  // En Productos se ven la existencia nueva y el último costo.
+  await page.getByRole('button', { name: /^Productos/ }).click();
+  await page.getByLabel('Buscar producto').fill('d3 cafe');
+  const filaProductos = page.getByRole('row', { name: /D3 Café molido/ });
+  await expect(filaProductos).toContainText('10 pz');
+  await filaProductos.getByRole('button', { name: 'Editar' }).click();
+  await expect(page.getByLabel('Costo')).toHaveValue('12.50');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+
+  // Ajuste por conteo: contar 3 deja una diferencia de −7 y el producto queda bajo (mínimo 5).
+  await osKey('F4');
+  await page.getByLabel('Buscar producto').fill('d3 cafe');
+  await fila.getByRole('button', { name: 'Contar' }).click();
+  const contar = page.getByRole('dialog', { name: 'Ajuste por conteo' });
+  await contar.getByLabel('Piezas contadas').fill('10');
+  await contar.getByLabel('Motivo').fill('Conteo del estante');
+  await contar.getByRole('button', { name: 'Ajustar existencia' }).click();
+  await expect(contar.getByRole('alert')).toContainText('La existencia ya es esa.');
+  await contar.getByLabel('Piezas contadas').fill('3');
+  await contar.getByRole('button', { name: 'Ajustar existencia' }).click();
+  await expect(contar).toHaveCount(0);
+  await expect(fila).toContainText('3 pz');
+  const bajos = page.getByRole('table', { name: 'Productos bajos' });
+  await expect(bajos.getByRole('row', { name: /D3 Café molido/ })).toContainText('3 pz');
+  await expect(bajos.getByRole('row', { name: /D3 Café molido/ })).toContainText('5 pz');
+
+  await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});
+
+test('inventario: una unidad mal inferida se corrige con ajuste a 0, cambio de unidad en Productos y ajuste a lo contado', async () => {
+  const created = await invoke('products.create', {
+    description: 'D3 Frijol', departmentId: NO_DEPARTMENT_ID, unit: 'pieza', costCents: null, priceCents: 3200,
+    wholesalePriceCents: null, minStock: 0, barcodes: ['2000000000048'],
+  });
+  expect(created).toMatchObject({ ok: true });
+  const id = (created as { data: { product: { id: string } } }).data.product.id;
+  expect(await invoke('inventory.add', { movementId: crypto.randomUUID(), productId: id, qty: 8, costCents: null }))
+    .toMatchObject({ ok: true });
+
+  await osKey('F4');
+  await page.getByLabel('Buscar producto').fill('d3 frijol');
+  const fila = page.getByRole('table', { name: 'Productos para inventario' }).getByRole('row', { name: /D3 Frijol/ });
+  await expect(fila).toContainText('8 pz');
+
+  // 1. Ajuste a 0.
+  await fila.getByRole('button', { name: 'Contar' }).click();
+  const aCero = page.getByRole('dialog', { name: 'Ajuste por conteo' });
+  await aCero.getByLabel('Piezas contadas').fill('0');
+  await aCero.getByLabel('Motivo').fill('Unidad mal inferida');
+  await aCero.getByRole('button', { name: 'Ajustar existencia' }).click();
+  await expect(aCero).toHaveCount(0);
+  await expect(fila).toContainText('0 pz');
+
+  // 2. Cambiar la unidad en Productos (con existencia 0 ya se puede).
+  await page.getByRole('button', { name: /^Productos/ }).click();
+  await page.getByLabel('Buscar producto').fill('d3 frijol');
+  await page.getByRole('row', { name: /D3 Frijol/ }).getByRole('button', { name: 'Editar' }).click();
+  await page.getByLabel('Unidad').selectOption('granel');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('row', { name: /D3 Frijol/ })).toContainText('Granel');
+
+  // 3. Ajuste a lo contado, ahora en kilos.
+  await osKey('F4');
+  await page.getByLabel('Buscar producto').fill('d3 frijol');
+  await fila.getByRole('button', { name: 'Contar' }).click();
+  const contado = page.getByRole('dialog', { name: 'Ajuste por conteo' });
+  await contado.getByLabel('Kilos contados').fill('2.500');
+  await contado.getByLabel('Motivo').fill('Conteo después de cambiar la unidad');
+  await contado.getByRole('button', { name: 'Ajustar existencia' }).click();
+  await expect(contado).toHaveCount(0);
+  await expect(fila).toContainText('2.500 kg');
+
+  await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });

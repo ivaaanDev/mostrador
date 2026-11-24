@@ -12,6 +12,8 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 
 export interface MovementInput {
+  /** Identificador del movimiento (idempotencia: lo manda quien llama). Por omisión, uno nuevo. */
+  readonly id?: string;
   readonly productId: string;
   readonly type: StockMovementType;
   /** Con signo: entra suma, sale resta. Entero (piezas, o gramos si es granel) y distinto de cero. */
@@ -39,7 +41,7 @@ export function recordMovement(tx: Tx, input: MovementInput) {
   if (!moved) throw new PosError('NO_ENCONTRADO', 'Ese producto no existe.');
 
   const row = tx.insert(stockMovements).values({
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     productId: input.productId,
     type: input.type,
     qty: input.qty,
