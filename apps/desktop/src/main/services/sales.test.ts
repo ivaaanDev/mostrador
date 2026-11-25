@@ -478,11 +478,16 @@ describe('una falla a media transacción no deja nada', () => {
 describe('rendimiento', () => {
   it('cobrar un ticket de 50 renglones tarda menos de 200 ms (mediana)', async () => {
     for (let i = 0; i < 50; i++) seedProduct(t.db, { description: `Producto ${i}`, barcodes: [`P${i}`], priceCents: 1000 + i, costCents: 500, stockQty: 100 });
+    // El ticket se arma UNA vez con 50 escaneos reales; cada repetición cobra una copia suya sembrada directo en la base.
+    // Así lo que se mide es solo el cobro, y la preparación no depende de la velocidad del equipo (en Windows se comía los 5 s de Vitest).
+    for (let i = 0; i < 50; i++) scan(`P${i}`);
+    const template = tickets.get().active;
+    expect(template.lines).toHaveLength(50);
+    const row = t.db.select().from(drafts).where(eq(drafts.id, template.id)).get()!;
     const times: number[] = [];
     for (let run = 0; run < 7; run++) {
-      for (let i = 0; i < 50; i++) scan(`P${i}`);
-      const ticketId = tickets.get().active.id;
-      expect(tickets.get().active.lines).toHaveLength(50);
+      const ticketId = crypto.randomUUID();
+      t.db.insert(drafts).values({ ...row, id: ticketId }).run();
       const start = performance.now();
       await charge({ paidCents: 10_000_000 }, ticketId);
       times.push(performance.now() - start);
@@ -490,7 +495,7 @@ describe('rendimiento', () => {
     expect(allLines()).toHaveLength(350);
     times.sort((a, b) => a - b);
     expect(times[3]!).toBeLessThan(200);
-  });
+  }, 30_000);
 });
 
 describe('migración 0004', () => {

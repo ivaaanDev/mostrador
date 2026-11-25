@@ -301,7 +301,7 @@ describe('rendimiento', () => {
     const details = plan.map((p) => p.detail).join(' | ');
     expect(details).toMatch(/SEARCH .*products_search_text_idx/);
     expect(details).not.toMatch(/SCAN products/);
-  });
+  }, 30_000);
 });
 
 describe('migración 0002', () => {

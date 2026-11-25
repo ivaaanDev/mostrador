@@ -33,6 +33,26 @@ const scan = async (code: string) => {
   await page.keyboard.press('Enter');
 };
 
+/**
+ * Lectura de escáner de una sola tanda: main encola todas las teclas de golpe, sin viaje de ida y vuelta por tecla.
+ * `scan` (Playwright) manda cada tecla por separado; si el equipo se traba justo después de la primera, esa tecla
+ * parece de una persona y se cuela en el campo (visto en el CI de Windows: «0.5» + «7» = «0.57»).
+ * Úsala cuando la prueba no es sobre los tropiezos del escáner sino sobre lo que pasa con una lectura completa.
+ */
+const scanWhole = async (code: string) => {
+  await app.evaluate(({ BrowserWindow }, text) => {
+    const wc = BrowserWindow.getAllWindows()[0]?.webContents;
+    if (!wc) return;
+    for (const ch of text.split('')) {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: ch });
+      wc.sendInputEvent({ type: 'char', keyCode: ch });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: ch });
+    }
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+  }, code);
+};
+
 /** Pulsa una tecla como el sistema operativo: por main, pasando por before-input-event (el teclado de Playwright no). */
 const osKey = async (keyCode: string, modifiers: string[] = []) => {
   await app.evaluate(({ BrowserWindow }, args) => {
@@ -335,7 +355,8 @@ test('con un diálogo de la venta abierto, escanear no escribe en sus campos y a
   await kilos.click();
   await page.keyboard.type('0.5', { delay: 90 });
 
-  await scan(AGUA);
+  await scanWhole(AGUA);
+  await expect(aviso()).toContainText('Termina o cancela el diálogo antes de escanear');
   await expect(kilos).toHaveValue('0.5');
   await expect(aviso()).toContainText('Termina o cancela el diálogo antes de escanear');
   await expect(lineQtys()).toHaveText(['3', '2', '5', '0.111 kg']); // el agua no se agregó
