@@ -1,0 +1,36 @@
+name: Supabase
+
+# Levanta Postgres con el esquema de Supabase y corre las pruebas de RLS (pgTAP) de supabase/tests.
+# No usa secretos ni toca ningún proyecto remoto. El trabajo de Windows no cambia.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      # Solo la base de datos (aplica todas las migraciones). No hace falta el resto del stack.
+      - name: Levantar la base con las migraciones
+        run: supabase db start
+
+      - name: Pruebas de RLS y permisos (pgTAP)
+        run: supabase test db

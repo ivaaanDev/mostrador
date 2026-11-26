@@ -65,6 +65,9 @@ export const CHANNELS = [
   'updates.installNow',
   'backup.now',
   'backup.list',
+  'cloud.status',
+  'cloud.connect',
+  'cloud.disconnect',
   'diag.nativeDialog',
   'diag.crashRenderer',
 ] as const;

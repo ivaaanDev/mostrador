@@ -9,11 +9,14 @@ export type SettingKey =
   | 'mode'
   | 'scanner_max_gap_ms'
   | 'backup_secondary_dir'
-  | 'ticket_activo';
+  | 'ticket_activo'
+  /** Sesión de la nube cifrada con safeStorage (base64). Nunca en texto plano. */
+  | 'cloud_session';
 
 export interface Settings {
   get(key: SettingKey): string | null;
   set(key: SettingKey, value: string): void;
+  delete(key: SettingKey): void;
 }
 
 export function createSettings(db: Db): Settings {
@@ -26,6 +29,9 @@ export function createSettings(db: Db): Settings {
       db.insert(settings).values({ key, value, updatedAt })
         .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt } })
         .run();
+    },
+    delete(key) {
+      db.delete(settings).where(eq(settings.key, key)).run();
     },
   };
 }

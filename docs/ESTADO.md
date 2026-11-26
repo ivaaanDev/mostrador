@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `ca31b1c feat(d1): caja con entradas, salidas, corte y cierre (#10)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) hecha en la rama `feat/d3-inventario`, sin mezclar.
+**Último commit en main:** `0b46e0b fix/ci inestables (#13)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) hecha en la rama `feat/e1-supabase`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -144,7 +144,7 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Pendientes de la clienta:** el tope de salidas sigue aislado en `withdrawalCheck` (el reembolso solo exige no pasar del efectivo esperado); ¿se regresa efectivo o se cambia por otro producto? (hoy solo efectivo).
   - Falta: probar a mano con `npm run dev` (devolver, cancelar, reimprimir, venta de una caja cerrada); el CI de Windows; mezclar a `main`.
 
-- **D3 · Inventario:** rama `feat/d3-inventario`. Hecho:
+- **D3 · Inventario:** mezclada (#12). Hecho:
   - **Sin migración.** `recordMovement` (`services/stock.ts`) ganó `id?` opcional: el `movementId` de la ventana es el id del movimiento (PK de `stock_movements`), y de ahí sale la idempotencia. Quien no lo pasa se comporta igual que antes.
   - **`InventoryService`** (`services/inventory.ts`; canales `inventory.add`, `inventory.count`, `inventory.low`): **no exige caja abierta** (no mueve efectivo), solo sesión y permiso (`inventario.ajustar` para escribir, `inventario.ver` para los bajos).
     - `addStock`: `recordMovement('entrada', +qty, costo)` y, si hay costo > 0, actualiza `products.cost_cents` (último costo) y escribe el producto en `outbox` (`CatalogService.setLastCostIn`), todo en una transacción. Costo 0 = `null` y no pisa el costo anterior. Granel: main recibe gramos y el costo es por kilo.
@@ -155,14 +155,41 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - Sin el reporte de movimientos (recortado).
   - Falta: probar a mano con `npm run dev` (escáner en Inventario, granel); el CI de Windows; mezclar a `main`.
 
+## Semana E
+
+- **E1 · Supabase:** rama `feat/e1-supabase`. Hecho (nada se aplicó al proyecto remoto; Ivan aplica con `supabase db push`):
+  - **Tres migraciones nuevas** (la base `20261005000000_base.sql` no se tocó; no se sabe si ya se aplicó, así que se trata como aplicada): `…01_permisos`, `…02_espejo`, `…03_lectura_celular`. Probadas aplicándolas desde cero en Postgres local con la CLI de Supabase y podman.
+  - **Tablas espejo** de las 12 entidades que la caja escribe en `outbox` (`operators` → `store_users`, `departments`, `products`, `stock_movements`, `ticket_events`, `sales`, `sale_lines`, `sale_refunds`, `sale_refund_lines`, `cash_sessions` con `cut_summary`, `cash_movements`, `audit_log`; `product_barcodes` se llena sola desde `products.barcodes`). Aceptan el payload tal cual: `toMirrorRow` en `@pos/core` solo pasa camelCase a snake_case y agrega `store_id`. Upsert por `(store_id, id)`. Sin llaves foráneas entre ellas. `audit_log` no estaba en la lista mínima, pero la caja lo escribe y la E2 se habría atorado.
+  - **Solo agregar** también en la nube: `stock_movements`, `ticket_events`, `cash_movements`, `sale_refunds`, `sale_refund_lines`, `audit_log` (sin UPDATE ni DELETE; el trigger frena hasta a la llave secreta). Un reenvío viejo no pisa lo nuevo (`updated_at`), una venta cancelada no vuelve a cobrada y una caja cerrada no se reabre.
+  - **Los 10 departamentos** se siembran con los mismos UUID de `0002_catalogo.sql` al crear cada tienda (y para las que ya existan).
+  - **Permisos en SQL:** `permission_catalog` con las 21 claves, `role_has_permission()` (igual a `can()`), `has_permission(usuario, permiso)`, `my_stores_with()`, `can_read()` y `can_see_cost()`. Prueba de Vitest que lee la migración y falla si difiere de `@pos/core` en una clave, regla o valor por defecto (se comprobó cambiando una a propósito).
+  - **Identidades y RLS (ADR-013):** la cuenta de la tienda (`owner`) es la única que escribe, solo en su tienda, y nunca borra. Los usuarios del celular (`store_users.auth_user_id`, que llenará la E3) solo leen, activos y con acceso al celular, según el permiso de la pantalla equivalente. El costo y la ganancia solo con `reportes.ver`: las tablas con costo solo las lee la cuenta de la tienda y el celular lee las vistas `mobile_*`.
+  - **Requisito de la E5:** la cuenta de la tienda **nunca** entra desde el celular. El celular debe rechazar cualquier cuenta que no esté ligada a un `store_users`; la clienta usa en el celular su usuario admin espejo. (La caja, a su vez, rechaza activarse con una cuenta del celular.)
+  - **pgTAP** (`supabase/tests/database/`, 134 pruebas): la PC escribe su tienda y no otra; el celular lee según permisos y no escribe; un cajero con `venta.verDelDia` y sin `reportes.ver` ve los renglones con el costo en `null`; con `caja.corte` y sin `reportes.ver` ve el corte con ganancia, ventas sin costo y departamentos en `null`; desactivado, sin acceso al celular, `viewer` viejo, otra tienda y `anon` no ven nada; las seis tablas de solo agregar rechazan UPDATE y DELETE, también como `postgres`.
+  - **CI:** `.github/workflows/supabase.yml` (ubuntu, CLI 3.4.0, `supabase db start` y `supabase test db`). El de Windows no cambió. Cómo correrlas en Fedora con podman, en `supabase/README.md`, junto con los pasos para crear el proyecto (desactivar registro, crear la cuenta de la tienda, `link`, `db push`, `.env.local`).
+  - **Activación en la caja:** pestaña «Nube» (solo `admin.configuracion`), canales `cloud.status`, `cloud.connect` y `cloud.disconnect`. `CloudService` inicia sesión con supabase-js (solo URL y llave publicable de `MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY`, ver `apps/desktop/.env.example`), busca la tienda de la cuenta (o la crea con `create_store`), registra el equipo en `devices` y guarda `{storeId, storeName, email, userId, refreshToken}` cifrado con `safeStorage` en `settings.cloud_session`. La contraseña no se guarda; ni el token ni el correo llegan a logs, auditoría, `outbox` ni a la ventana (hay prueba que los busca). «Desconectar» borra todo y vuelve a modo local. Si el sistema no puede cifrar, no conecta. Sin la URL y la llave en el build, la pantalla dice «Esta versión no tiene la nube configurada.» y supabase-js ni entra al bundle. Todavía no sincroniza (E2).
+  - Pruebas: 8 en `core` (`cloud.test.ts`) y 4 del catálogo SQL = TypeScript; 21 en `cloud.test.ts` de desktop (cifrado, sin texto plano, cuenta del celular rechazada, caja revocada, doble intento, desconectar, permisos de los canales); 3 en `cloud-mirror.test.ts` (recorrido real con los servicios: cada fila de `outbox` cabe en su tabla de la nube, con tipos y columnas obligatorias; se comprobó quitando una columna a propósito); 1 e2e (admin ve «Nube», cajero ni la ve ni llama los canales).
+  - **Decisiones:** el `store_id` local (`settings.store_id`) no es el de la nube; la E2 usa el de `cloud_session`. `store_members` con rol `viewer` ya no ve datos espejo (la tabla se queda). El refresh token rota en cada uso: la E2 debe guardar el nuevo, cifrado.
+  - Falta: probar a mano con el proyecto de Ivan (`supabase db push`, `.env.local`, conectar, reiniciar, desconectar; ver en el panel la tienda con sus 10 departamentos y el equipo en `devices`); el CI de Linux y el de Windows; mezclar a `main`. Con `safeStorage` en Fedora hace falta un llavero activo para poder conectar (ver `TRAMPAS.md`).
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (la D3 espera su mezcla). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
+Lo que siga en `docs/PLAN.md` (E2: sincronización). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
-### Pendientes para E1
+### Pendientes para E1 (hechos)
 
-- La migración de Supabase debe sembrar los mismos 10 departamentos, con los mismos UUID que `apps/desktop/drizzle/0002_catalogo.sql`. La caja no los manda por `outbox`.
-- La nube deriva la existencia sumando `stock_movements`; el producto no trae `stock_qty` (ADR-011).
+- La migración de Supabase siembra los mismos 10 departamentos, con los mismos UUID que `apps/desktop/drizzle/0002_catalogo.sql`.
+- La nube deriva la existencia sumando `stock_movements` (vista `mobile_stock`); el producto no trae `stock_qty` (ADR-011).
+
+### Pendientes para E2
+
+- Mandar cada fila con `toMirrorRow` y `store_id` de `CloudService.session()`; las de `APPEND_ONLY_TABLES` con `ON CONFLICT DO NOTHING`; el resto con upsert por `store_id,id`.
+- Guardar el refresh token nuevo (rota en cada uso), cifrado.
+- `outbox` nunca manda `product_barcodes`: viajan dentro de `products.barcodes`.
+
+### Requisito para E5
+
+- El celular rechaza cualquier cuenta que no esté ligada a un `store_users` (la cuenta de la tienda nunca entra desde el celular).
 
 ## Decisiones vigentes que reemplazan al prompt maestro
 
@@ -189,7 +216,7 @@ Lo que siga en `docs/PLAN.md` (la D3 espera su mezcla). Pendientes de la clienta
 
 ## Problemas conocidos
 
-- **CI de Windows, dos pruebas inestables (rama `fix/ci-inestables`, arregladas; en ambos casos fue la prueba, no la app):**
+- **CI de Windows, dos pruebas inestables (`fix/ci-inestables`, mezclada en #13; arregladas; en ambos casos fue la prueba, no la app):**
   - Rendimiento: «cobrar un ticket de 50 renglones…» falló por el timeout de 5 s de Vitest. El umbral de 200 ms no falló; la preparación (350 transacciones) era lo lento. Ahora el ticket se arma una vez, cada repetición cobra una copia sembrada en `drafts`, y las tres pruebas de rendimiento llevan timeout de 30 s. Umbrales sin cambio.
   - E2e «con un diálogo de la venta abierto…»: el helper `scan` manda una tecla por viaje de Playwright y un tropiezo tras el primer dígito lo dejaba en el campo («0.57»). Reproducido a propósito. Las e2e usan `scanWhole` (todas las teclas de golpe desde main); `scan` queda solo para la prueba que depende del foco que llega a media lectura. Ver `TRAMPAS.md`.
   - **Regla nueva:** después de mezclar a `main` se revisa también el CI de `main`, no solo el de la rama.

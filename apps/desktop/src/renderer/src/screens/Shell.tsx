@@ -7,6 +7,7 @@ import { call, errorMessage } from '../lib/ipc';
 import { useShortcuts } from '../lib/shortcuts';
 import { useToast } from '../lib/toast';
 import { Bitacora } from './Bitacora';
+import { Nube } from './Nube';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
 import { Inventario } from './Inventario';
@@ -15,7 +16,7 @@ import { Ventas } from './Ventas';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'diagnostico';
+type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash } = useAppState();
@@ -31,6 +32,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'caja', label: g.corte.label, key: shortcutLabel('global', 'corte'), visible: can(operator, 'caja.corte') },
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
+    { id: 'nube', label: 'Nube', key: undefined, visible: can(operator, 'admin.configuracion') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
@@ -82,6 +84,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'caja' ? <Caja operator={operator} /> : null}
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}
+        {view === 'nube' && can(operator, 'admin.configuracion') ? <Nube /> : null}
         {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}
       </main>
 
