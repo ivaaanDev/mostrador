@@ -568,7 +568,7 @@ describe('rendimiento', () => {
     }
     times.sort((a, b) => a - b);
     expect(times[10]!).toBeLessThan(100);
-  });
+  }, 30_000);
 });
 
 describe('migración 0003', () => {

@@ -189,6 +189,11 @@ Lo que siga en `docs/PLAN.md` (la D3 espera su mezcla). Pendientes de la clienta
 
 ## Problemas conocidos
 
+- **CI de Windows, dos pruebas inestables (rama `fix/ci-inestables`, arregladas; en ambos casos fue la prueba, no la app):**
+  - Rendimiento: «cobrar un ticket de 50 renglones…» falló por el timeout de 5 s de Vitest. El umbral de 200 ms no falló; la preparación (350 transacciones) era lo lento. Ahora el ticket se arma una vez, cada repetición cobra una copia sembrada en `drafts`, y las tres pruebas de rendimiento llevan timeout de 30 s. Umbrales sin cambio.
+  - E2e «con un diálogo de la venta abierto…»: el helper `scan` manda una tecla por viaje de Playwright y un tropiezo tras el primer dígito lo dejaba en el campo («0.57»). Reproducido a propósito. Las e2e usan `scanWhole` (todas las teclas de golpe desde main); `scan` queda solo para la prueba que depende del foco que llega a media lectura. Ver `TRAMPAS.md`.
+  - **Regla nueva:** después de mezclar a `main` se revisa también el CI de `main`, no solo el de la rama.
+
 - La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`. En B1 sigue fallando igual con `xvfb-run -a` (no se volvió a correr en `main`); como las pruebas son en serie, las que vienen después no se ejecutan, así que en B1 se corrieron con `--grep-invert "si la ventana se cae"`: las otras 15 pasan.
 - La e2e «si la ventana se cae, se recupera…» falla en Fedora como usuario normal (con o sin `xvfb-run`) y pasa en el CI de Windows. Sospecha: sandbox de Chromium. Revisar en otra tarea.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.

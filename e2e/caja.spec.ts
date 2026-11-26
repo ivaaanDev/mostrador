@@ -27,10 +27,33 @@ const launch = async () => {
   await page.waitForLoadState('domcontentloaded');
 };
 
-/** Teclea como un escáner: muy rápido y con Enter al final. */
+/**
+ * Teclea como un escáner con un viaje de Playwright por tecla: queda expuesto a un tropiezo del equipo en cualquier punto.
+ * Solo para las pruebas que dependen de ese tiempo (foco que llega a media lectura); las demás usan `scanWhole`.
+ */
 const scan = async (code: string) => {
   await page.keyboard.type(code, { delay: 4 });
   await page.keyboard.press('Enter');
+};
+
+/**
+ * Lectura de escáner de una sola tanda: main encola todas las teclas de golpe, sin viaje de ida y vuelta por tecla.
+ * `scan` (Playwright) manda cada tecla por separado; si el equipo se traba justo después de la primera, esa tecla
+ * parece de una persona y se cuela en el campo (visto en el CI de Windows: «0.5» + «7» = «0.57»).
+ * Úsala cuando la prueba no es sobre los tropiezos del escáner sino sobre lo que pasa con una lectura completa.
+ */
+const scanWhole = async (code: string) => {
+  await app.evaluate(({ BrowserWindow }, text) => {
+    const wc = BrowserWindow.getAllWindows()[0]?.webContents;
+    if (!wc) return;
+    for (const ch of text.split('')) {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: ch });
+      wc.sendInputEvent({ type: 'char', keyCode: ch });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: ch });
+    }
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+  }, code);
 };
 
 /** Pulsa una tecla como el sistema operativo: por main, pasando por before-input-event (el teclado de Playwright no). */
@@ -175,21 +198,21 @@ test('el admin da de alta los productos para vender', async () => {
 
 test('el escáner agrega a la venta aunque el foco esté en un botón', async () => {
   await page.getByRole('button', { name: /Pendiente/ }).focus();
-  await scan(PAPITAS);
+  await scanWhole(PAPITAS);
   await expect(lineCodes()).toHaveText([PAPITAS]);
   // El Enter del escáner no "presionó" el botón enfocado: no se dejó el ticket pendiente.
   await expect(page.getByRole('navigation', { name: 'Tickets abiertos' })).toHaveCount(0);
 
   // En el buscador (campo del escáner) también agrega, y vuelve a sumar la misma pieza al mismo renglón.
   await page.getByLabel('Buscar producto o escanear código').focus();
-  await scan(PAPITAS);
+  await scanWhole(PAPITAS);
   await expect(lineQtys()).toHaveText(['2']);
   await expect(lineCodes()).toHaveCount(1);
 });
 
 test('escanear un código que termina en Enter no dispara ningún atajo', async () => {
   await page.getByRole('button', { name: /Pendiente/ }).focus();
-  await scan(PAPITAS);
+  await scanWhole(PAPITAS);
   await expect(lineQtys()).toHaveText(['3']);
   await expect(aviso()).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Tickets abiertos' })).toHaveCount(0); // F6 no se activó
@@ -232,8 +255,8 @@ test('Supr con texto en el buscador borra texto, no el renglón', async () => {
 
 test('escanear dos productos y uno dos veces: un renglón por producto, con su cantidad', async () => {
   await page.getByLabel('Buscar producto o escanear código').focus();
-  await scan(AGUA);
-  await scan(AGUA);
+  await scanWhole(AGUA);
+  await scanWhole(AGUA);
   await expect(lineCodes()).toHaveText([PAPITAS, AGUA]);
   await expect(lineQtys()).toHaveText(['3', '2']);
   await expect(total()).toHaveText('$79.50'); // 3 × 18.50 + 2 × 12.00
@@ -248,10 +271,10 @@ test('INS Varios: la cantidad se teclea antes de escanear y vale solo para el si
   await expect(page.getByRole('heading', { name: 'Varios' })).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Varios ×3' })).toBeVisible();
 
-  await scan(JABON);
+  await scanWhole(JABON);
   await expect(lineQtys()).toHaveText(['3', '2', '3']);
   await expect(page.getByText('Varios ×3')).toHaveCount(0);
-  await scan(JABON); // la cantidad ya se gastó: suma solo 1
+  await scanWhole(JABON); // la cantidad ya se gastó: suma solo 1
   await expect(lineQtys()).toHaveText(['3', '2', '4']);
 });
 
@@ -311,7 +334,7 @@ test('la existencia en 0 se ve en rojo y no impide vender', async () => {
 test('la fuente de un código no se queda pegada: escanear uno y teclear otro a mano registra escaner y luego teclado', async () => {
   const input = page.getByLabel('Buscar producto o escanear código');
   await input.focus();
-  await scan('9999999990001'); // desconocido: no cambia el ticket, pero deja su evento no_encontrado
+  await scanWhole('9999999990001'); // desconocido: no cambia el ticket, pero deja su evento no_encontrado
   await pausaHumana();
   await input.pressSequentially('9999999990002', { delay: 80 }); // a mano: lento
   await input.press('Enter');
@@ -328,14 +351,15 @@ test('la fuente de un código no se queda pegada: escanear uno y teclear otro a 
 
 test('con un diálogo de la venta abierto, escanear no escribe en sus campos y avisa', async () => {
   await page.getByLabel('Buscar producto o escanear código').focus();
-  await scan(CHICHARRON); // granel por código: pide kilos o importe
+  await scanWhole(CHICHARRON); // granel por código: pide kilos o importe
   const dialogo = page.getByRole('dialog');
   await expect(dialogo.getByRole('heading', { name: 'Granel: Chicharrón prensado' })).toBeVisible();
   const kilos = dialogo.getByLabel('Kilos');
   await kilos.click();
   await page.keyboard.type('0.5', { delay: 90 });
 
-  await scan(AGUA);
+  await scanWhole(AGUA);
+  await expect(aviso()).toContainText('Termina o cancela el diálogo antes de escanear');
   await expect(kilos).toHaveValue('0.5');
   await expect(aviso()).toContainText('Termina o cancela el diálogo antes de escanear');
   await expect(lineQtys()).toHaveText(['3', '2', '5', '0.111 kg']); // el agua no se agregó
@@ -362,7 +386,7 @@ test('F6 deja el ticket pendiente y abre otro; F5 cambia entre los dos', async (
   await expect(tabs.getByRole('button')).toHaveCount(2);
   await expect(lineCodes()).toHaveCount(0);
 
-  await scan(AGUA);
+  await scanWhole(AGUA);
   await expect(lineCodes()).toHaveText([AGUA]);
   await expect(tabs.getByRole('button', { name: /Ticket 2/ })).toHaveAttribute('aria-current', 'true');
 
@@ -382,7 +406,7 @@ test('en Productos, escanear en "Descripción" no ensucia el campo y el código 
   const descripcion = page.getByLabel('Descripción');
   await descripcion.click();
   await page.keyboard.type('Sabritas', { delay: 90 });
-  await scan('7501011123588');
+  await scanWhole('7501011123588');
   await expect(descripcion).toHaveValue('Sabritas');
   await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7501011123588');
 });
@@ -395,7 +419,7 @@ test('en Productos, un tropiezo a media lectura en "Descripción" tampoco ensuci
   // El sistema se traba 60 ms después del segundo dígito (más que el umbral de 40 ms).
   await page.keyboard.type('75', { delay: 4 });
   await page.waitForTimeout(60);
-  await scan('01011123599');
+  await scanWhole('01011123599');
   await expect(descripcion).toHaveValue('Sabritas');
   await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7501011123599');
   await page.getByRole('button', { name: 'Cancelar' }).click();
@@ -479,7 +503,7 @@ test('al escanear en Productos el código de un producto desactivado se abre su 
 
   // Con la ventana cerrada y el foco fuera de un campo, la lectura abre la ficha del producto.
   await page.locator('h1').click();
-  await scan('7501000111222');
+  await scanWhole('7501000111222');
   await expect(page.getByRole('heading', { name: 'Editar producto' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toHaveCount(0);
   await expect(page.getByLabel('Descripción')).toHaveValue('Galletas Marías');
@@ -488,7 +512,7 @@ test('al escanear en Productos el código de un producto desactivado se abre su 
 
   // Un código que no existe en ningún producto sí abre el alta, con ese código ya en la lista.
   await page.locator('h1').click();
-  await scan('7509999000001');
+  await scanWhole('7509999000001');
   await expect(page.getByRole('heading', { name: 'Nuevo producto' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7509999000001');
   await page.getByRole('button', { name: 'Cancelar' }).click();
@@ -777,8 +801,8 @@ test('Bitácora: escanear, borrar un renglón y cobrar el resto → solo el reng
   const totalBefore = toCents((await page.getByTestId('bitacora-day-total').locator('strong').innerText()));
   await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
 
-  await scan(PAPITAS);
-  await scan(AGUA);
+  await scanWhole(PAPITAS);
+  await scanWhole(AGUA);
   await expect(lineCodes()).toHaveText([PAPITAS, AGUA]);
   await page.getByLabel(BUSCAR).focus();
   await page.keyboard.press('Delete'); // borra el último renglón escaneado (agua)
@@ -855,7 +879,7 @@ test('una lectura COMPLETA mientras Venta dice «Cargando la venta…» se agreg
     await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
     await expect(page.getByText('Cargando la venta…')).toBeVisible();
     await expect(page.getByLabel(BUSCAR)).toHaveCount(0);
-    await scan(PAPITAS); // lectura completa, con Enter, sin buscador
+    await scanWhole(PAPITAS); // lectura completa, con Enter, sin buscador
     await setDelay(0);
     await expect(page.getByLabel(BUSCAR)).toBeVisible({ timeout: 10_000 });
     await expect(lineCodes()).toHaveText([PAPITAS]);
@@ -886,7 +910,7 @@ test('caja: abrir con $500, vender, entrada $100, salida $50, corte con los núm
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 
   // Una venta de $18.50 (papitas, sin costo registrado en esta prueba).
-  await scan(PAPITAS);
+  await scanWhole(PAPITAS);
   await expect(lineCodes()).toHaveText([PAPITAS]);
   await page.keyboard.press('F12');
   await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
@@ -1002,9 +1026,9 @@ test('ventas del día: vender 3 productos, devolver 1 (existencia y corte), canc
   // Vender los 3 productos ($60.00) y cobrar.
   const before = { uno: await stockOf(UNO), dos: await stockOf(DOS), tres: await stockOf(TRES) };
   await page.getByLabel(BUSCAR).focus();
-  await scan(UNO);
-  await scan(DOS);
-  await scan(TRES);
+  await scanWhole(UNO);
+  await scanWhole(DOS);
+  await scanWhole(TRES);
   await expect(lineCodes()).toHaveText([UNO, DOS, TRES]);
   await page.keyboard.press('F12');
   await cobroDialog().getByLabel('Pagó con').fill('100');
