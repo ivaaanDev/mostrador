@@ -5,6 +5,7 @@ import { Button, Kbd, StatusBar, StatusItem, StatusSpacer } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
 import { useShortcuts } from '../lib/shortcuts';
+import { syncLabel, syncTone } from '../lib/sync-label';
 import { useToast } from '../lib/toast';
 import { Bitacora } from './Bitacora';
 import { Nube } from './Nube';
@@ -19,7 +20,7 @@ import { Venta } from './Venta';
 type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
-  const { info, setup, devices, updates, cash } = useAppState();
+  const { info, setup, devices, updates, cash, sync } = useAppState();
   const toast = useToast();
   const [view, setView] = useState<View>('venta');
 
@@ -96,7 +97,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {devices.devices.map((d) => (
           <StatusItem key={d.kind} tone={deviceTone(d.state)}>{d.label}: <strong>{deviceLabel(d.state)}</strong></StatusItem>
         ))}
-        <StatusItem tone="neutral">Nube: <strong>{setup.mode === 'nube' ? 'conectada' : 'modo local'}</strong></StatusItem>
+        <StatusItem tone={syncTone(sync)}>Nube: <strong>{syncLabel(sync)}</strong></StatusItem>
         <StatusSpacer />
         <span>v{info.version}</span>
       </StatusBar>

@@ -38,9 +38,9 @@ describe('tablas espejo', () => {
     expect(toSnakeCase('id')).toBe('id');
   });
 
-  it('las de solo agregar son las que la caja protege con triggers', () => {
+  it('las de solo agregar (la nube las protege con triggers; ver cloud-mirror.test.ts)', () => {
     expect([...APPEND_ONLY_TABLES].sort()).toEqual(
-      ['audit_log', 'cash_movements', 'sale_refund_lines', 'sale_refunds', 'stock_movements', 'ticket_events'],
+      ['audit_log', 'cash_movements', 'sale_lines', 'sale_refund_lines', 'sale_refunds', 'stock_movements', 'ticket_events'],
     );
     expect(isAppendOnlyTable('sales')).toBe(false);
     expect(isAppendOnlyTable('stock_movements')).toBe(true);
@@ -50,5 +50,62 @@ describe('tablas espejo', () => {
     expect(isMirrorEntity('operators')).toBe(true);
     expect(isMirrorEntity('toString')).toBe(false);
     expect(Object.keys(MIRROR_TABLES)).toHaveLength(12);
+  });
+});
+
+import { planOutboxRequests, sanitizeCloudError, syncBackoffMs, type OutboxItem } from './index';
+
+const item = (outboxId: number, table: OutboxItem['table'], id: string, extra: Record<string, unknown> = {}): OutboxItem => ({
+  outboxId, table, row: { store_id: STORE, id, ...extra },
+});
+
+describe('planOutboxRequests', () => {
+  it('junta solo tramos consecutivos y respeta el orden (A, A, B, A → 3 peticiones)', () => {
+    const plan = planOutboxRequests([
+      item(1, 'products', 'p1'), item(2, 'products', 'p2'), item(3, 'stock_movements', 'm1'), item(4, 'products', 'p3'),
+    ]);
+    expect(plan.map((p) => [p.table, p.outboxIds])).toEqual([
+      ['products', [1, 2]], ['stock_movements', [3]], ['products', [4]],
+    ]);
+  });
+
+  it('separa filas de la misma tabla con distintas claves', () => {
+    const plan = planOutboxRequests([item(1, 'products', 'p1', { a: 1 }), item(2, 'products', 'p2', { b: 1 })]);
+    expect(plan).toHaveLength(2);
+  });
+
+  it('upsert: el mismo id dos veces deja la última versión y conserva ambos ids de outbox', () => {
+    const [req] = planOutboxRequests([item(1, 'products', 'p1', { n: 1 }), item(2, 'products', 'p1', { n: 2 })]);
+    expect(req!.rows).toEqual([{ store_id: STORE, id: 'p1', n: 2 }]);
+    expect(req!.outboxIds).toEqual([1, 2]);
+    expect(req!.appendOnly).toBe(false);
+  });
+
+  it('solo agregar: gana la primera y se marca appendOnly', () => {
+    const [req] = planOutboxRequests([item(1, 'audit_log', 'a1', { n: 1 }), item(2, 'audit_log', 'a1', { n: 2 })]);
+    expect(req!.rows).toEqual([{ store_id: STORE, id: 'a1', n: 1 }]);
+    expect(req!.appendOnly).toBe(true);
+  });
+
+  it('sin filas, sin peticiones', () => {
+    expect(planOutboxRequests([])).toEqual([]);
+  });
+});
+
+describe('syncBackoffMs', () => {
+  it('5 s, 10 s, 20 s… con tope de 5 min y 0 sin fallos', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 20].map(syncBackoffMs)).toEqual([0, 5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000]);
+  });
+});
+
+describe('sanitizeCloudError', () => {
+  it('quita valores entre comillas, ids y pares (col)=(valor)', () => {
+    const msg = sanitizeCloudError('23505', 'duplicate key "sales_pkey" Key (id)=(aaaaaaaa-0000-4000-8000-000000000001) 7501055300000');
+    expect(msg).not.toMatch(/sales_pkey|aaaaaaaa/);
+    expect(msg.startsWith('23505: ')).toBe(true);
+  });
+  it('recorta y nunca queda vacío', () => {
+    expect(sanitizeCloudError(null, 'x'.repeat(500)).length).toBeLessThanOrEqual(200);
+    expect(sanitizeCloudError(null, null)).toBe('error');
   });
 });

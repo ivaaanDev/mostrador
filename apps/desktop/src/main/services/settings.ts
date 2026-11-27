@@ -11,7 +11,9 @@ export type SettingKey =
   | 'backup_secondary_dir'
   | 'ticket_activo'
   /** Sesión de la nube cifrada con safeStorage (base64). Nunca en texto plano. */
-  | 'cloud_session';
+  | 'cloud_session'
+  /** Tienda de la nube con la que esta caja sincronizó por primera vez. NO se borra al desconectar: una caja no mezcla tiendas. */
+  | 'cloud_synced_store_id';
 
 export interface Settings {
   get(key: SettingKey): string | null;

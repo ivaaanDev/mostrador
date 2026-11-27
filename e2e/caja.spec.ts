@@ -1241,3 +1241,33 @@ test('nube: el admin ve la pestaña «Nube» y el cajero ni la ve ni llama a sus
   await typePassword(ADMIN_PASSWORD);
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });
+
+test('nube: en la versión de pruebas la barra dice «sin nube», sigue vendiendo y los atorados son solo del admin', async () => {
+  // Sin sesión de la nube (ni la URL en el build de pruebas) la sincronización no corre: solo se ve el estado.
+  await expect(page.getByText(/Nube: sin nube/)).toBeVisible();
+  expect(await invoke('cloud.sync')).toMatchObject({ ok: true, data: { state: 'sin_nube', pending: 0, stuck: 0, lastSyncAt: null } });
+  expect(await invoke('cloud.stuck')).toMatchObject({ ok: true, data: [] });
+  expect(await invoke('cloud.retryStuck', {})).toMatchObject({ ok: true, data: { state: 'sin_nube' } });
+
+  // Nada se rompe: el cambio de pestañas y la venta siguen funcionando.
+  await page.getByRole('button', { name: 'Nube', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Nube', exact: true })).toBeVisible();
+  await expect(page.getByText(/Nube: sin nube/)).toBeVisible();
+  await page.getByRole('button', { name: /^Venta/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+
+  // El cajero ve el estado (son solo conteos) pero no la lista de atorados ni puede reintentar.
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByText(/Nube: sin nube/)).toBeVisible();
+  expect(await invoke('cloud.sync')).toMatchObject({ ok: true, data: { state: 'sin_nube' } });
+  expect(await invoke('cloud.stuck')).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  expect(await invoke('cloud.retryStuck', {})).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});

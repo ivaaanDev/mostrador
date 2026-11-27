@@ -55,7 +55,13 @@ export interface CloudDeps {
   readonly currentOperatorId: () => string | null;
   /** Nombre con el que se registra este equipo. */
   readonly deviceName: () => string;
+  /** La sincronización pidió «Reconecta la nube»: se permite volver a entrar con la misma tienda. */
+  readonly needsReconnect?: () => boolean;
+  /** Se conectó, se reconectó o se desconectó: la sincronización debe arrancar o parar. */
+  readonly onChange?: () => void;
 }
+
+const OTHER_STORE = 'Esta caja ya se sincronizó con otra tienda.';
 
 export class CloudService {
   #busy = false;
@@ -79,7 +85,9 @@ export class CloudService {
     if (!vault.isAvailable()) {
       throw new PosError('VALIDACION', 'Este equipo no puede guardar la sesión de forma segura, así que no se conecta.');
     }
-    if (settings.get('cloud_session') !== null) {
+    const existing = this.#read();
+    const reconnecting = existing !== null && (this.deps.needsReconnect?.() ?? false);
+    if (settings.get('cloud_session') !== null && !reconnecting) {
       throw new PosError('CONFLICTO', 'Esta caja ya está conectada. Desconéctala primero.');
     }
     const deviceId = settings.get('device_id');
@@ -93,7 +101,12 @@ export class CloudService {
       if (await session.isMobileUser()) {
         throw new PosError('VALIDACION', 'Esa cuenta es de un usuario del celular. Entra con la cuenta de la tienda.');
       }
-      const store = (await session.ownedStore()) ?? (await session.createStore(storeName));
+      const owned = await session.ownedStore();
+      // Una caja no mezcla tiendas. Se revisa ANTES de crear tienda o registrar el equipo.
+      const locked = settings.get('cloud_synced_store_id');
+      if (locked !== null && (owned === null || owned.id !== locked)) throw new PosError('CONFLICTO', OTHER_STORE);
+      if (reconnecting && owned?.id !== existing.storeId) throw new PosError('CONFLICTO', OTHER_STORE);
+      const store = owned ?? (await session.createStore(storeName));
       await session.registerDevice({ storeId: store.id, deviceId, name: this.deps.deviceName() });
 
       const stored: StoredSession = {
@@ -101,7 +114,10 @@ export class CloudService {
       };
       settings.set('cloud_session', vault.encrypt(JSON.stringify(stored)));
       settings.set('mode', 'nube');
-      this.deps.audit({ action: 'nube.conectada', operatorId: this.deps.currentOperatorId(), data: { tiendaNube: store.id } });
+      this.deps.audit({
+        action: reconnecting ? 'nube.reconectada' : 'nube.conectada', operatorId: this.deps.currentOperatorId(), data: { tiendaNube: store.id },
+      });
+      this.deps.onChange?.();
       return this.status();
     } catch (err) {
       if (err instanceof PosError) throw err;
@@ -120,7 +136,20 @@ export class CloudService {
     settings.delete('cloud_session');
     settings.set('mode', 'local');
     if (had) this.deps.audit({ action: 'nube.desconectada', operatorId: this.deps.currentOperatorId() });
+    this.deps.onChange?.();
     return this.status();
+  }
+
+  /**
+   * Guarda el refresh token NUEVO (cifrado, síncrono). La sincronización lo llama apenas el servidor rota el token
+   * y ANTES de usar la sesión nueva: si la app muere justo después, al arrancar sigue conectada.
+   * Devuelve false si ya no hay sesión (se desconectó mientras renovaba).
+   */
+  saveRefreshToken(refreshToken: string): boolean {
+    const stored = this.#read();
+    if (stored === null) return false;
+    this.deps.settings.set('cloud_session', this.deps.vault.encrypt(JSON.stringify({ ...stored, refreshToken })));
+    return true;
   }
 
   /** La sesión guardada, para la sincronización (E2). Solo dentro de main. */

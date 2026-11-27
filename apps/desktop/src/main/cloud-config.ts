@@ -4,6 +4,8 @@
 import { safeStorage } from 'electron';
 import type { CloudApi, Vault } from './services/cloud';
 import { createSupabaseApi } from './services/cloud-supabase';
+import type { SyncTransport } from './services/sync';
+import { createSupabaseTransport } from './services/sync-supabase';
 
 /** safeStorage: DPAPI en Windows. En Linux sin llavero cae a «basic_text» (sin protección real): se rechaza. */
 export function electronVault(): Vault {
@@ -26,4 +28,11 @@ export function cloudApi(): CloudApi | null {
   const url = import.meta.env.MAIN_VITE_SUPABASE_URL?.trim();
   const key = import.meta.env.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
   return url && key ? createSupabaseApi(url, key) : null;
+}
+
+/** Transporte de la sincronización: misma URL y llave publicable. Sin ellas, la caja trabaja sin nube. */
+export function syncTransport(): SyncTransport | null {
+  const url = import.meta.env.MAIN_VITE_SUPABASE_URL?.trim();
+  const key = import.meta.env.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  return url && key ? createSupabaseTransport(url, key) : null;
 }
