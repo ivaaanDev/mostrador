@@ -65,6 +65,15 @@ export interface SetupStatus {
   readonly storeName: string | null;
 }
 
+/** Estado de la conexión con la nube. Nunca lleva el token ni la contraseña. */
+export interface CloudStatus {
+  /** Esta versión trae la URL y la llave publicable de la nube. */
+  readonly configured: boolean;
+  readonly connected: boolean;
+  readonly storeName: string | null;
+  readonly email: string | null;
+}
+
 export interface OperatorSummary {
   readonly id: string;
   readonly name: string;
@@ -617,6 +626,13 @@ export const contract = {
 
   'backup.now': channel<BackupInfo>()(Empty),
   'backup.list': channel<BackupInfo[]>()(Empty),
+
+  'cloud.status': channel<CloudStatus>()(Empty),
+  'cloud.connect': channel<CloudStatus>()(z.object({
+    email: z.string().trim().min(3, 'Escribe el correo de la cuenta de la tienda.').max(254),
+    password: z.string().min(1, 'Escribe la contraseña.').max(72, 'La contraseña es demasiado larga.'),
+  })),
+  'cloud.disconnect': channel<CloudStatus>()(Empty),
 
   'diag.nativeDialog': channel<{ response: number }>()(Empty),
   'diag.crashRenderer': channel<null>()(Empty),

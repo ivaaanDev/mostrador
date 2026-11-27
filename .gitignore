@@ -15,3 +15,7 @@ playwright-report/
 *.db-shm
 .DS_Store
 Thumbs.db
+
+# CLI de Supabase (estado local)
+supabase/.temp/
+supabase/.branches/

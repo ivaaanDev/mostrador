@@ -14,6 +14,7 @@ import { AuthService } from './auth';
 import { BackupService } from './backup';
 import { BitacoraService } from './bitacora';
 import { CashService } from './cash';
+import { CloudService, type CloudApi, type Vault } from './cloud';
 import { CatalogService } from './catalog';
 import { CorteService } from './corte';
 import { ImportService } from './import';
@@ -45,6 +46,7 @@ export interface AppServices {
   readonly devices: DeviceManager;
   readonly updater: Updater;
   readonly backup: BackupService;
+  readonly cloud: CloudService;
   readonly flags: { recoveredFromCrash: boolean };
   setupStatus(): SetupStatus;
   createLocalStore(input: { storeName: string; adminName: string; adminPassword: string }): Promise<SetupStatus>;
@@ -60,6 +62,8 @@ export function createServices(deps: {
   backupsDir: string;
   log: Logger;
   emit: Emit;
+  /** La nube: `api` es null si esta versión no la trae configurada. Sin `vault`, no se puede conectar. */
+  cloud?: { api: CloudApi | null; vault: Vault };
 }): AppServices {
   const settings = createSettings(deps.db);
   const audit = createAudit(deps.db);
@@ -82,6 +86,14 @@ export function createServices(deps: {
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
 
+  const cloud = new CloudService({
+    settings, audit, log: deps.log,
+    api: deps.cloud?.api ?? null,
+    vault: deps.cloud?.vault ?? { isAvailable: () => false, encrypt: () => '', decrypt: () => '' },
+    currentOperatorId: () => auth.current()?.id ?? null,
+    deviceName: () => `Caja ${(settings.get('device_id') ?? '').slice(0, 8)}`.trim(),
+  });
+
   return {
     db: deps.db,
     settings,
@@ -100,6 +112,7 @@ export function createServices(deps: {
     devices,
     updater,
     backup,
+    cloud,
     flags: { recoveredFromCrash: false },
     setupStatus: () => setupStatus(settings),
     createLocalStore: (input) => createLocalStore({ db: deps.db, settings, audit }, input),

@@ -1204,3 +1204,40 @@ test('inventario: una unidad mal inferida se corrige con ajuste a 0, cambio de u
   await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });
+
+test('nube: el admin ve la pestaña «Nube» y el cajero ni la ve ni llama a sus canales', async () => {
+  // Sin la URL y la llave publicable en el build (apps/desktop/.env.local), la pantalla lo dice y no pide nada.
+  // Si el build sí las trae, se ve el formulario. En ningún caso la prueba se conecta a internet.
+  await page.getByRole('button', { name: 'Nube', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Nube', exact: true })).toBeVisible();
+  const status = (await invoke('cloud.status')) as { ok: true; data: { configured: boolean; connected: boolean } };
+  expect(status.ok).toBe(true);
+  expect(status.data.connected).toBe(false);
+  if (status.data.configured) {
+    await expect(page.getByRole('heading', { name: 'Conectar con la nube' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Conectar' })).toBeDisabled(); // sin correo ni contraseña
+  } else {
+    await expect(page.getByText('Esta versión no tiene la nube configurada.')).toBeVisible();
+    expect(await invoke('cloud.connect', { email: 'duena@tienda.mx', password: 'x' }))
+      .toMatchObject({ ok: false, error: { code: 'VALIDACION', message: 'Esta versión no tiene la nube configurada.' } });
+  }
+  // Desconectar sin estar conectada no truena.
+  expect(await invoke('cloud.disconnect')).toMatchObject({ ok: true, data: { connected: false } });
+
+  // El cajero no ve la pestaña y main le niega los tres canales.
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nube', exact: true })).toHaveCount(0);
+  for (const channel of ['cloud.status', 'cloud.disconnect'] as const) {
+    expect(await invoke(channel)).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  }
+  expect(await invoke('cloud.connect', { email: 'a@b.mx', password: 'x' })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+
+  // Se deja la sesión del admin, como la encontraron las pruebas de antes.
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});

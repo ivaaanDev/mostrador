@@ -56,6 +56,7 @@ Regla de negocio: la ventana manda intenciones e identificadores (producto, cant
 
 - **Local (SQLite)** es la fuente de verdad de la tienda. Esquema en `apps/desktop/src/main/db/schema.ts`, migraciones en `apps/desktop/drizzle/` (se aplican solas al abrir, con respaldo previo).
 - **Nube (Postgres)** es una réplica para el monitor y para restaurar en otra PC. Esquema en `supabase/migrations/`.
+- La nube tiene una tabla espejo por cada tipo de fila de `outbox` (`MIRROR_TABLES` en `@pos/core`). La cuenta de la tienda escribe; los usuarios del celular solo leen según sus permisos (ADR-013).
 - Cada cambio que debe llegar a la nube se escribe en la tabla `outbox` en la misma transacción que el cambio. Un proceso en main la vacía cuando hay internet, con reintentos e ids UUID (reenviar no duplica).
 - Dinero en centavos (enteros). Granel en gramos (enteros). Fechas en UTC más la fecha de negocio en hora de la tienda.
 

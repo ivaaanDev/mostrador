@@ -133,6 +133,10 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'backup.now': { permission: 'admin.configuracion', run: () => s.backup.now('manual') },
     'backup.list': { permission: 'admin.configuracion', run: () => s.backup.list() },
 
+    'cloud.status': { permission: 'admin.configuracion', run: () => s.cloud.status() },
+    'cloud.connect': { permission: 'admin.configuracion', run: ({ email, password }) => s.cloud.connect(email, password) },
+    'cloud.disconnect': { permission: 'admin.configuracion', run: () => s.cloud.disconnect() },
+
     'diag.nativeDialog': {
       auth: 'publico',
       devOnly: true,

@@ -5,6 +5,7 @@ import { registerIpc } from './ipc';
 import { initLog, log } from './log';
 import { applyDataDirOverride, resolvePaths } from './paths';
 import { createServices, type AppServices, type Emit } from './services';
+import { cloudApi, electronVault } from './cloud-config';
 import { createMainWindow } from './window';
 import { showMessage } from './dialogs';
 
@@ -80,7 +81,7 @@ if (!app.requestSingleInstanceLock()) {
     const emit: Emit = (event, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload);
     };
-    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit });
+    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault() } });
     services = s;
 
     registerIpc(buildHandlers(s, () => mainWindow), {

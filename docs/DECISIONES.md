@@ -43,6 +43,8 @@ Pruebas automáticas en `e2e/caja.spec.ts`. El foco tras un diálogo nativo se p
 ## ADR-003 · Sesiones y permisos
 
 > **Parcialmente reemplazado por ADR-010:** en la PC el inicio de sesión es con usuario y contraseña, no con PIN. Donde abajo dice «PIN», léase contraseña.
+>
+> **Parcialmente reemplazado por ADR-013:** en el celular ya no entra el dueño con su correo ni se invita a `viewer`; cada persona entra con su usuario espejo. Los cajeros SÍ tienen usuario espejo en Supabase Auth (creado por `sync-user`, E3).
 
 ### En la PC
 
@@ -231,3 +233,24 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - El reembolso no puede ser mayor que el efectivo esperado de la caja abierta.
 - La nube recibe los reembolsos por `outbox` como filas propias (`sale_refunds`, `sale_refund_lines`) y la venta cancelada como un `upsert` más de `sales`.
 
+## ADR-013 · La nube: la caja escribe con la cuenta de la tienda y el celular solo lee con los permisos de la caja
+
+**Contexto.** ADR-003 decía que los cajeros no eran usuarios de Supabase y que el dueño invitaba `viewer`s por correo. Eso no encaja con «el celular usa los mismos usuarios y permisos que la caja» (`AGENTS.md`). Además, RLS no oculta columnas: el costo y la ganancia no pueden dejarse en una tabla que el celular lee.
+
+**Decisión.**
+- **La cuenta de la tienda** es un usuario de Supabase Auth con `store_members.role = 'owner'`. Activa la caja («Nube → Conectar con la nube») y es la **única** identidad que escribe en las tablas espejo de su tienda. Nunca borra.
+- **Los usuarios del celular** son espejos en Supabase Auth ligados a `store_users.auth_user_id` (los crea `sync-user`, E3). Solo **leen**, y solo si el usuario está activo y con «Acceso desde el celular». Lo que cambian va por `store_commands` (E4).
+- **La cuenta de la tienda nunca entra desde el celular.** Requisito de la E5: el celular rechaza cualquier cuenta que no esté ligada a un `store_users`. La clienta usa en el celular su usuario admin espejo. La caja, a su vez, rechaza activarse con una cuenta que sea un usuario del celular.
+- **Los permisos viven en un solo catálogo** (`@pos/core`) y en `permission_catalog` (SQL); una prueba de Vitest compara las dos y falla si difieren en una clave, regla o valor por defecto. `has_permission()` en SQL equivale a `can()`.
+- **El celular lee lo que lee su pantalla equivalente en la caja:** ventas y devoluciones con `venta.verDelDia`, `reportes.ver` o `caja.corte`; cortes y movimientos con `caja.corte`; bitácora y auditoría con `reportes.bitacora`; movimientos de existencia con `inventario.ver`; productos y existencia, cualquier usuario activo, sin costo.
+- **Costo y ganancia solo con `reportes.ver`.** Las tablas con costo solo las lee la cuenta de la tienda; el celular lee vistas `mobile_*` que ponen el costo en `null` y, en el corte, la ganancia, las ventas sin costo y los departamentos (igual que `redactCashCut`). Las vistas son de `postgres` (saltan RLS a propósito), con su propio filtro por tienda y permiso y `security_barrier`.
+- **Las tablas espejo aceptan el payload de `outbox` tal cual** (`toMirrorRow` en `@pos/core` solo cambia camelCase a snake_case y agrega `store_id`), con upsert por `(store_id, id)`. Sin llaves foráneas entre ellas: la caja garantiza la integridad y un padre que llegue tarde no debe atorar la cola.
+- **Solo agregar** (`stock_movements`, `ticket_events`, `cash_movements`, `sale_refunds`, `sale_refund_lines`, `audit_log`): sin UPDATE ni DELETE para nadie, con trigger que aborta incluso a la llave secreta. Un reenvío se manda con `ON CONFLICT DO NOTHING`.
+- **Un reenvío viejo no pisa lo nuevo:** `updated_at` menor se ignora en usuarios, departamentos y productos; una venta cancelada no vuelve a cobrada y una caja cerrada no se reabre.
+- **El refresh token de la cuenta de la tienda se guarda cifrado con `safeStorage`** (`settings.cloud_session`). Si el sistema no puede cifrar (Linux sin llavero), la caja no se conecta. La contraseña no se guarda. La URL y la llave publicable salen de la configuración de build (`MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY`).
+
+**Consecuencias.**
+- `store_members` con rol `viewer` (de la migración base) ya no ve datos espejo. La tabla y su política se quedan; no se usan.
+- Borrar una tienda con `on delete cascade` falla por los triggers de solo agregar; habría que desactivarlos a mano.
+- El refresh token rota en cada uso: la E2 debe guardar el nuevo, cifrado. Si la caja pasa mucho tiempo sin conectarse hay que volver a conectarla.
+- El `store_id` local (`settings.store_id`, un UUID propio) no es el de la nube; la caja usa el de `cloud_session`.
