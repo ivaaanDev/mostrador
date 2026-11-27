@@ -153,7 +153,6 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Ventana:** F4 abre «Inventario» (con `inventario.ajustar`; sin permiso, aviso). El atajo no cambió en `@pos/core`. Buscar o escanear un producto, «Agregar» (piezas o kilos, costo opcional), «Contar» (piezas o kilos contados y motivo) y la tabla «Productos bajos». `movementId` nace al abrir cada diálogo.
   - Pruebas: 20 en `inventory.test.ts` (entrada con existencia y último costo, granel, costo 0, atómico, caja cerrada, mismo `movementId`, conteo + y −, diferencia 0, conteo negativo, bajos que incluye y excluye, filtro, permisos), 1 en `stock.test.ts` (`id` explícito). E2e nuevas al final de `caja.spec.ts`: F4 → agregar 10 piezas con costo → Productos muestra existencia y costo; conteo (diferencia 0 rechazada en el diálogo) y producto bajo en la lista; recorrido de cambio de unidad (ajuste a 0 → cambiar unidad en Productos → ajuste a lo contado en kilos), que funciona sin código especial; y F4 del cajero con aviso.
   - Sin el reporte de movimientos (recortado).
-  - Falta: probar a mano con `npm run dev` (escáner en Inventario, granel); el CI de Windows; mezclar a `main`.
 
 ## Semana E
 
