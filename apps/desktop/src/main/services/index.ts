@@ -15,6 +15,7 @@ import { BackupService } from './backup';
 import { BitacoraService } from './bitacora';
 import { CashService } from './cash';
 import { CloudService, type CloudApi, type Vault } from './cloud';
+import { SyncService, type SyncTransport } from './sync';
 import { CatalogService } from './catalog';
 import { CorteService } from './corte';
 import { ImportService } from './import';
@@ -47,6 +48,7 @@ export interface AppServices {
   readonly updater: Updater;
   readonly backup: BackupService;
   readonly cloud: CloudService;
+  readonly sync: SyncService;
   readonly flags: { recoveredFromCrash: boolean };
   setupStatus(): SetupStatus;
   createLocalStore(input: { storeName: string; adminName: string; adminPassword: string }): Promise<SetupStatus>;
@@ -63,7 +65,7 @@ export function createServices(deps: {
   log: Logger;
   emit: Emit;
   /** La nube: `api` es null si esta versión no la trae configurada. Sin `vault`, no se puede conectar. */
-  cloud?: { api: CloudApi | null; vault: Vault };
+  cloud?: { api: CloudApi | null; vault: Vault; transport?: SyncTransport | null };
 }): AppServices {
   const settings = createSettings(deps.db);
   const audit = createAudit(deps.db);
@@ -86,13 +88,25 @@ export function createServices(deps: {
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
   const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
 
+  // La sincronización y la nube se necesitan entre sí: `cloud` avisa cuando cambia la sesión y `sync` dice si hay que reconectar.
+  let syncRef: SyncService | null = null;
   const cloud = new CloudService({
     settings, audit, log: deps.log,
+    needsReconnect: () => syncRef?.needsReconnect() ?? false,
+    onChange: () => syncRef?.start(),
     api: deps.cloud?.api ?? null,
     vault: deps.cloud?.vault ?? { isAvailable: () => false, encrypt: () => '', decrypt: () => '' },
     currentOperatorId: () => auth.current()?.id ?? null,
     deviceName: () => `Caja ${(settings.get('device_id') ?? '').slice(0, 8)}`.trim(),
   });
+
+  const sync = new SyncService({
+    db: deps.db, sqlite: deps.sqlite, settings, cloud, audit, log: deps.log,
+    transport: deps.cloud?.transport ?? null,
+    emit: (status) => deps.emit('cloud.sync', status),
+    currentOperatorId: () => auth.current()?.id ?? null,
+  });
+  syncRef = sync;
 
   return {
     db: deps.db,
@@ -113,6 +127,7 @@ export function createServices(deps: {
     updater,
     backup,
     cloud,
+    sync,
     flags: { recoveredFromCrash: false },
     setupStatus: () => setupStatus(settings),
     createLocalStore: (input) => createLocalStore({ db: deps.db, settings, audit }, input),

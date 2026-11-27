@@ -5,7 +5,7 @@ import { registerIpc } from './ipc';
 import { initLog, log } from './log';
 import { applyDataDirOverride, resolvePaths } from './paths';
 import { createServices, type AppServices, type Emit } from './services';
-import { cloudApi, electronVault } from './cloud-config';
+import { cloudApi, electronVault, syncTransport } from './cloud-config';
 import { createMainWindow } from './window';
 import { showMessage } from './dialogs';
 
@@ -51,6 +51,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     services?.backup.stop();
+    services?.sync.stop();
   });
 
   app.on('child-process-gone', (_event, details) => log.warn('[app] proceso auxiliar caído', details));
@@ -81,7 +82,7 @@ if (!app.requestSingleInstanceLock()) {
     const emit: Emit = (event, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload);
     };
-    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault() } });
+    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport() } });
     services = s;
 
     registerIpc(buildHandlers(s, () => mainWindow), {
@@ -119,6 +120,7 @@ if (!app.requestSingleInstanceLock()) {
 
     s.updater.start();
     s.backup.schedule(6);
+    s.sync.start();
   }).catch((err: unknown) => {
     log.error('[app] no se pudo iniciar', err);
     dialog.showErrorBox(

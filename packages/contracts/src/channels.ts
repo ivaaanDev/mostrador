@@ -68,13 +68,16 @@ export const CHANNELS = [
   'cloud.status',
   'cloud.connect',
   'cloud.disconnect',
+  'cloud.sync',
+  'cloud.stuck',
+  'cloud.retryStuck',
   'diag.nativeDialog',
   'diag.crashRenderer',
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'shortcut'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'cloud.sync', 'shortcut'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

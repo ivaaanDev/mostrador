@@ -136,6 +136,10 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'cloud.status': { permission: 'admin.configuracion', run: () => s.cloud.status() },
     'cloud.connect': { permission: 'admin.configuracion', run: ({ email, password }) => s.cloud.connect(email, password) },
     'cloud.disconnect': { permission: 'admin.configuracion', run: () => s.cloud.disconnect() },
+    // Solo conteos, sin datos de las ventas: la barra de estado la ve cualquier usuario con sesión.
+    'cloud.sync': { run: () => s.sync.status() },
+    'cloud.stuck': { permission: 'admin.configuracion', run: () => s.sync.stuck() },
+    'cloud.retryStuck': { permission: 'admin.configuracion', run: ({ ids }) => s.sync.retryStuck(ids) },
 
     'diag.nativeDialog': {
       auth: 'publico',

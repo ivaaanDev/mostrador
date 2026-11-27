@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { MIRROR_TABLES, toMirrorRow } from '@pos/core';
+import { APPEND_ONLY_TABLES, MIRROR_TABLES, toMirrorRow } from '@pos/core';
 import type { CurrentOperator } from '@pos/contracts';
 import { NullPrinter } from '../devices/printer';
 import { departments, operators, outbox } from '../db/schema';
@@ -173,6 +173,22 @@ describe('outbox → tablas espejo', () => {
     for (const secret of ['password', 'passwordHash', 'failedAttempts', 'lockedUntil', 'mustChangePassword', 'stockQty', 'searchText']) {
       expect(text, secret).not.toContain(secret);
     }
+  });
+
+  it('APPEND_ONLY de @pos/core coincide con los triggers «solo agregar» de las migraciones de la nube', () => {
+    const dir = fileURLToPath(new URL('../../../../../supabase/migrations/', import.meta.url));
+    const protectedTables = new Set<string>();
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+      const sql = readFileSync(dir + file, 'utf8');
+      // Los bloques `foreach t in array array['a', 'b'] loop … t || '_solo_agregar' …`
+      for (const m of sql.matchAll(/foreach t in array array\[([^\]]*)\]\s*loop([\s\S]*?)end loop/g)) {
+        if (!m[2]!.includes('_solo_agregar')) continue;
+        for (const name of m[1]!.matchAll(/'(\w+)'/g)) protectedTables.add(name[1]!);
+      }
+    }
+    expect([...protectedTables].sort()).toEqual([...APPEND_ONLY_TABLES].sort());
+    // Y todas son tablas espejo que la caja envía.
+    for (const table of APPEND_ONLY_TABLES) expect(Object.values(MIRROR_TABLES)).toContain(table);
   });
 
   it('la nube conoce los 10 departamentos fijos de la caja', () => {

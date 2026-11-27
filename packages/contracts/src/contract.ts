@@ -74,6 +74,26 @@ export interface CloudStatus {
   readonly email: string | null;
 }
 
+/** Estado de la sincronización con la nube. Solo conteos: nunca datos de las ventas. */
+export interface SyncStatus {
+  /** `sin_nube`: no hay sesión de la nube (o esta versión no la trae). */
+  readonly state: 'sin_nube' | 'al_dia' | 'enviando' | 'sin_internet' | 'reconectar';
+  /** Cambios por enviar (sin contar los atorados). */
+  readonly pending: number;
+  /** Cambios que la nube rechazó y esperan al admin. */
+  readonly stuck: number;
+  readonly lastSyncAt: string | null;
+}
+
+/** Un cambio atorado. Sin el contenido: solo qué era, cuándo y por qué lo rechazaron. */
+export interface StuckChange {
+  readonly id: number;
+  readonly entity: string;
+  readonly createdAt: string;
+  readonly error: string;
+  readonly attempts: number;
+}
+
 export interface OperatorSummary {
   readonly id: string;
   readonly name: string;
@@ -633,6 +653,10 @@ export const contract = {
     password: z.string().min(1, 'Escribe la contraseña.').max(72, 'La contraseña es demasiado larga.'),
   })),
   'cloud.disconnect': channel<CloudStatus>()(Empty),
+  'cloud.sync': channel<SyncStatus>()(Empty),
+  'cloud.stuck': channel<StuckChange[]>()(Empty),
+  /** Sin `ids`, reintenta todos los atorados. */
+  'cloud.retryStuck': channel<SyncStatus>()(z.object({ ids: z.array(z.number().int().positive()).max(1000).optional() })),
 
   'diag.nativeDialog': channel<{ response: number }>()(Empty),
   'diag.crashRenderer': channel<null>()(Empty),
@@ -649,6 +673,7 @@ export interface EventPayloads {
   'updates.changed': UpdateState;
   'session.changed': CurrentOperator | null;
   'cash.changed': CashStatus;
+  'cloud.sync': SyncStatus;
   /** El ticket cambió (cualquier intención). La ventana pinta el estado completo que trae. */
   'ticket.changed': TicketState;
   /** Teclas que main no deja pasar a Chromium ni al menú de Windows y reenvía a la ventana. */

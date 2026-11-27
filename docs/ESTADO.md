@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `0b46e0b fix/ci inestables (#13)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) hecha en la rama `feat/e1-supabase`, sin mezclar.
+**Último commit en main:** `a8979e6 feat(e1): nube con tablas espejo, permisos en SQL y activación de la caja (#14)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) mezclada (#14). E2 (sincronización) hecha en la rama `feat/e2-sync`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -171,20 +171,34 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Decisiones:** el `store_id` local (`settings.store_id`) no es el de la nube; la E2 usa el de `cloud_session`. `store_members` con rol `viewer` ya no ve datos espejo (la tabla se queda). El refresh token rota en cada uso: la E2 debe guardar el nuevo, cifrado.
   - Falta: probar a mano con el proyecto de Ivan (`supabase db push`, `.env.local`, conectar, reiniciar, desconectar; ver en el panel la tienda con sus 10 departamentos y el equipo en `devices`); el CI de Linux y el de Windows; mezclar a `main`. Con `safeStorage` en Fedora hace falta un llavero activo para poder conectar (ver `TRAMPAS.md`).
 
+- **E2 · Sincronización:** rama `feat/e2-sync`. Hecho (las dos migraciones de Supabase nuevas NO están aplicadas al proyecto remoto; Ivan las aplica con `supabase db push`):
+  - **`SyncService`** (`services/sync.ts`, ADR-014): solo activo con `cloud_session`. Corre al arrancar, cada 30 s y al escribirse una fila en `outbox` (debounce de 1.5 s, con un trigger TEMP de la conexión que solo agenda). Vacía `outbox` en orden de inserción, lotes de 200, tramos consecutivos de la misma tabla (`planOutboxRequests` en `@pos/core`), upsert por `store_id,id` y `ignoreDuplicates` en las de solo agregar. **Confirmación por petición** (`sent_at`); purga de enviadas a los 30 días. Sin migración local: `outbox` ya tenía `attempts`, `last_error` y `sent_at`.
+  - **Errores:** red/5xx/408/429 → espera 5 s → 5 min sin perder el orden; 401 → renueva una vez; rechazo permanente → fila por fila, la mala queda **atorada** (código y mensaje sin valores, sin contenido) y las demás siguen; refresh inválido o caja revocada → «Reconecta la nube» (reconectar con la misma tienda reanuda).
+  - **Token:** el refresh token nuevo se guarda cifrado y síncrono (`CloudService.saveRefreshToken`) ANTES de usar la sesión nueva (prueba de «la app muere justo después de renovar»). **Candado de tienda:** `settings.cloud_synced_store_id` se escribe con la primera petición confirmada, no se borra al desconectar, y conectar a otra tienda da «Esta caja ya se sincronizó con otra tienda.» sin crear nada.
+  - **Latido:** `device_heartbeat` con la hora del servidor, cada 60 s (migración `20261127000001_latido.sql`). Si la función no está aplicada, el latido falla sin detener el envío.
+  - **Hueco de la E1 encontrado por la integración:** el upsert de PostgREST pide UPDATE sobre todas las columnas, llave incluida; `store_users` y `sale_lines` fallaban con `42501`. Migración `20261127000002_sync_permisos.sql` (UPDATE de la llave en `store_users` con trigger que la congela; `sale_lines` pasa a solo agregar y `APPEND_ONLY_TABLES` la incluye, con prueba que lo compara con los triggers de las migraciones). pgTAP `upsert.test.sql` simula el upsert con todas las columnas de cada tabla (se comprobó que falla sin el permiso).
+  - **Ventana:** la barra dice «Nube: sin nube / al día / Enviando N cambios / Sin internet (N pendientes) / N cambios atorados / Reconecta la nube» (canal `cloud.sync` y evento del mismo nombre, para cualquier usuario: solo conteos). La pestaña «Nube» (admin) muestra el estado, la lista de atorados (`cloud.stuck`, sin datos) con «Reintentar» (`cloud.retryStuck`) y el formulario de reconexión.
+  - **Instalador con nube:** en `windows.yml` solo el paso `dist:win` recibe `MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY` de `vars.*` (se comprobó que el valor llega a `out/main/index.js`). `check` y las e2e siguen sin nube.
+  - Pruebas: 8 en `core` (`planOutboxRequests`, `syncBackoffMs`, `sanitizeCloudError`), 40 en `sync.test.ts` (orden entre tramos, petición fallida sin marcar, espera creciente con tope, sin red y vuelta, atoradas, reintento, token guardado antes de usarse y arranque tras morir, sesión revocada y reconexión, candado, latido, purga, trigger con rollback, nada sensible en logs), 9 nuevas en `cloud.test.ts` (candado, token, canales), 1 en `cloud-mirror.test.ts` (APPEND_ONLY = triggers). pgTAP: `latido.test.sql` (11) y `upsert.test.sql` (19); 164 en total. **Integración contra la Supabase local** (`sync.integration.test.ts`, `npm run test:cloud`): importa la muestra, vende, cobra, devuelve, cancela y cierra corte; cada tabla espejo coincide con la caja y una segunda pasada con todo «sin enviar» no duplica nada. Corre en el trabajo `sync` de `supabase.yml` (ubuntu) y a mano (ver `supabase/README.md`). E2e nueva: la barra dice «sin nube», el cajero ve el estado pero no los atorados.
+  - Falta: aplicar `supabase db push` (latido y permisos); crear en GitHub las variables `MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY`; probar a mano con el proyecto de Ivan (conectar, vender, ver filas y `last_seen_at`, quitar internet y volver, desconectar); el CI de Linux (el trabajo `sync` es nuevo) y el de Windows; mezclar a `main`.
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (E2: sincronización). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
+Lo que siga en `docs/PLAN.md` (E3: usuarios espejo del celular). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
 ### Pendientes para E1 (hechos)
 
 - La migración de Supabase siembra los mismos 10 departamentos, con los mismos UUID que `apps/desktop/drizzle/0002_catalogo.sql`.
 - La nube deriva la existencia sumando `stock_movements` (vista `mobile_stock`); el producto no trae `stock_qty` (ADR-011).
 
-### Pendientes para E2
+### Pendientes para E2 (hechos)
 
-- Mandar cada fila con `toMirrorRow` y `store_id` de `CloudService.session()`; las de `APPEND_ONLY_TABLES` con `ON CONFLICT DO NOTHING`; el resto con upsert por `store_id,id`.
-- Guardar el refresh token nuevo (rota en cada uso), cifrado.
-- `outbox` nunca manda `product_barcodes`: viajan dentro de `products.barcodes`.
+- Cada fila viaja con `toMirrorRow` y `store_id` de `CloudService.session()`; `outbox` nunca manda `product_barcodes` (viajan dentro de `products.barcodes`).
+- El refresh token nuevo se guarda cifrado en cada renovación.
+
+### Pendientes de la semana F
+
+- **Crear el proyecto de Supabase de la clienta ANTES del piloto y construir el instalador final con su URL y llave** (variables `MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY` del repositorio): las filas ya enviadas no se reenvían a otro proyecto y las de más de 30 días se purgan de `outbox`. Una caja que ya sincronizó con el proyecto de Ivan se niega a conectarse a otro (candado de tienda): para el piloto, base y caja nuevas.
 
 ### Requisito para E5
 

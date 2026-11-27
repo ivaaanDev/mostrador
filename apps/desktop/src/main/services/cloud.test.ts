@@ -231,10 +231,105 @@ describe('desconectar y estado', () => {
   });
 });
 
+describe('una caja no mezcla tiendas', () => {
+  const OTHER = { id: '9d3a3b6e-0000-4000-8000-000000000002', name: 'Otra tienda' };
+
+  it('antes de la primera sincronización se puede conectar a otra tienda', async () => {
+    const cloud = service(fakeApi().api);
+    await cloud.connect(EMAIL, PASSWORD);
+    cloud.disconnect();
+    await expect(service(fakeApi({ owned: OTHER }).api).connect(EMAIL, PASSWORD)).resolves.toMatchObject({ storeName: OTHER.name });
+  });
+
+  it('después de sincronizar, otra tienda se rechaza ANTES de crear, registrar o guardar nada', async () => {
+    await service(fakeApi().api).connect(EMAIL, PASSWORD);
+    settings.set('cloud_synced_store_id', CLOUD_STORE.id); // lo escribe la primera confirmación de la sincronización
+    service(fakeApi().api).disconnect();
+
+    const { api, calls } = fakeApi({ owned: OTHER });
+    await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({
+      code: 'CONFLICTO', message: 'Esta caja ya se sincronizó con otra tienda.',
+    });
+    expect(calls.createStore).not.toHaveBeenCalled();
+    expect(calls.registerDevice).not.toHaveBeenCalled();
+    expect(settings.get('cloud_session')).toBeNull();
+    expect(settings.get('mode')).toBe('local');
+  });
+
+  it('una cuenta sin tienda tampoco: habría que crear otra', async () => {
+    settings.set('cloud_synced_store_id', CLOUD_STORE.id);
+    const { api, calls } = fakeApi({ owned: null });
+    await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({ code: 'CONFLICTO' });
+    expect(calls.createStore).not.toHaveBeenCalled();
+  });
+
+  it('la misma tienda sí, aunque se haya desconectado (el candado no se borra)', async () => {
+    const cloud = service(fakeApi().api);
+    await cloud.connect(EMAIL, PASSWORD);
+    settings.set('cloud_synced_store_id', CLOUD_STORE.id);
+    cloud.disconnect();
+    expect(settings.get('cloud_synced_store_id')).toBe(CLOUD_STORE.id);
+    await expect(service(fakeApi().api).connect(EMAIL, PASSWORD)).resolves.toMatchObject({ connected: true });
+  });
+
+  it('reconectar (la nube lo pidió) con otra tienda se rechaza aunque no haya candado', async () => {
+    await service(fakeApi().api).connect(EMAIL, PASSWORD);
+    const again = new CloudService({
+      settings, audit: t.audit, api: fakeApi({ owned: OTHER }).api, vault: fakeVault(), log,
+      currentOperatorId: () => null, deviceName: () => 'Caja test', needsReconnect: () => true,
+    });
+    await expect(again.connect(EMAIL, PASSWORD)).rejects.toMatchObject({ code: 'CONFLICTO' });
+    expect(again.session()!.storeId).toBe(CLOUD_STORE.id);
+  });
+
+  it('sin que la nube pida reconectar, conectar encima de una sesión sigue siendo conflicto', async () => {
+    const cloud = service(fakeApi().api);
+    await cloud.connect(EMAIL, PASSWORD);
+    await expect(cloud.connect(EMAIL, PASSWORD)).rejects.toMatchObject({ code: 'CONFLICTO' });
+  });
+});
+
+describe('refresh token nuevo', () => {
+  it('se guarda cifrado, conserva el resto y no deja el token en texto plano', async () => {
+    const cloud = service(fakeApi().api);
+    await cloud.connect(EMAIL, PASSWORD);
+    expect(cloud.saveRefreshToken('token-nuevo-123')).toBe(true);
+    expect(cloud.session()).toMatchObject({ storeId: CLOUD_STORE.id, email: EMAIL, refreshToken: 'token-nuevo-123' });
+    const raw = settings.get('cloud_session')!;
+    expect(raw).not.toContain('token-nuevo-123');
+    expect(Buffer.from(raw, 'base64').toString('utf8')).not.toContain('token-nuevo-123');
+  });
+
+  it('sin sesión no inventa una', () => {
+    expect(service(fakeApi().api).saveRefreshToken('x')).toBe(false);
+    expect(settings.get('cloud_session')).toBeNull();
+  });
+
+  it('conectar y desconectar avisan a la sincronización', async () => {
+    const onChange = vi.fn();
+    const cloud = new CloudService({
+      settings, audit: t.audit, api: fakeApi().api, vault: fakeVault(), log, currentOperatorId: () => null, deviceName: () => 'Caja', onChange,
+    });
+    await cloud.connect(EMAIL, PASSWORD);
+    cloud.disconnect();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('permisos de los canales', () => {
   const handlers = buildHandlers({} as AppServices, () => null);
   const cashier: CurrentOperator = { id: 'c', name: 'Cajera', role: 'cajero', permissions: ['venta.cobrar', 'reportes.ver'], mustChangePassword: false };
   const admin: CurrentOperator = { id: 'a', name: 'Admin', role: 'admin', permissions: [], mustChangePassword: false };
+
+  it('cloud.sync solo pide sesión (son conteos); atorados y reintentos exigen admin.configuracion', () => {
+    expect(handlers['cloud.sync'].permission).toBeUndefined();
+    expect(checkAccess(handlers['cloud.sync'], cashier)).toMatchObject({ ok: true });
+    expect(checkAccess(handlers['cloud.sync'], null)).toMatchObject({ ok: false, code: 'SIN_SESION' });
+    for (const channel of ['cloud.stuck', 'cloud.retryStuck'] as const) {
+      expect(handlers[channel].permission).toBe('admin.configuracion');
+      expect(checkAccess(handlers[channel], cashier)).toMatchObject({ ok: false, code: 'SIN_PERMISO' });
+    }
+  });
 
   it.each(['cloud.status', 'cloud.connect', 'cloud.disconnect'] as const)('%s exige admin.configuracion', (channel) => {
     const spec = handlers[channel];
