@@ -14,3 +14,21 @@ enabled = false
 
 [studio]
 port = 54423
+
+# E3: las contraseñas de quien entra desde el celular tienen mínimo 8 (igual que en el proyecto real).
+# El registro queda abierto SOLO en la base local de pruebas; en el proyecto real está desactivado.
+[auth]
+minimum_password_length = 8
+
+# Solo local: las pruebas de integración inician sesión muchas veces seguidas.
+[auth.rate_limit]
+sign_in_sign_ups = 200
+token_refresh = 300
+
+[edge_runtime]
+enabled = true
+
+# sync-user verifica el JWT por su cuenta con auth.getUser(): así sirve con cualquier tipo de llave de firma.
+[functions.sync-user]
+enabled = true
+verify_jwt = false

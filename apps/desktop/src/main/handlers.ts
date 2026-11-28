@@ -46,6 +46,7 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'users.list': { permission: 'admin.usuarios', run: () => s.users.list() },
     'users.create': { permission: 'admin.usuarios', run: (input) => s.users.create(input) },
     'users.update': { permission: 'admin.usuarios', run: (input) => s.users.update(input) },
+    'users.setMobileAccess': { permission: 'admin.usuarios', run: ({ id, enabled, password }) => s.users.setMobileAccess(id, enabled, password) },
     'users.setPassword': { permission: 'admin.usuarios', run: ({ id, password }) => s.users.setPassword(id, password) },
     'users.setActive': { permission: 'admin.usuarios', run: ({ id, active }) => s.users.setActive(id, active) },
     'users.unlock': { permission: 'admin.usuarios', run: ({ id }) => s.users.unlock(id) },
@@ -133,12 +134,14 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'backup.now': { permission: 'admin.configuracion', run: () => s.backup.now('manual') },
     'backup.list': { permission: 'admin.configuracion', run: () => s.backup.list() },
 
-    'cloud.status': { permission: 'admin.configuracion', run: () => s.cloud.status() },
+    // Las sesiones guardadas antes de la E3 no traen el código de tienda: se pide una vez al abrir la pestaña.
+    'cloud.status': { permission: 'admin.configuracion', run: async () => { await s.mobile.ensureStoreCode(); return s.cloud.status(); } },
     'cloud.connect': { permission: 'admin.configuracion', run: ({ email, password }) => s.cloud.connect(email, password) },
     'cloud.disconnect': { permission: 'admin.configuracion', run: () => s.cloud.disconnect() },
     // Solo conteos, sin datos de las ventas: la barra de estado la ve cualquier usuario con sesión.
     'cloud.sync': { run: () => s.sync.status() },
     'cloud.stuck': { permission: 'admin.configuracion', run: () => s.sync.stuck() },
+    'cloud.mobilePending': { permission: 'admin.configuracion', run: () => s.mobile.pendingList() },
     'cloud.retryStuck': { permission: 'admin.configuracion', run: ({ ids }) => s.sync.retryStuck(ids) },
 
     'diag.nativeDialog': {

@@ -2,10 +2,11 @@
 // La ventana nunca ve el token ni el contenido de las ventas: main inicia sesión, lo cifra y solo responde conteos.
 
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CloudStatus, StuckChange } from '@pos/contracts';
+import type { CloudStatus, MobilePendingUser, StuckChange } from '@pos/contracts';
 import { Button, ConfirmDialog, TextField } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
+import { QrCode } from '../lib/qr';
 import { syncLabel } from '../lib/sync-label';
 import { useToast } from '../lib/toast';
 
@@ -24,6 +25,7 @@ export function Nube() {
   const toast = useToast();
   const { setSetup, sync } = useAppState();
   const [stuck, setStuck] = useState<StuckChange[]>([]);
+  const [mobilePending, setMobilePending] = useState<MobilePendingUser[]>([]);
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,6 +42,13 @@ export function Nube() {
     if (sync.stuck === 0) return;
     call('cloud.stuck').then(setStuck).catch((err: unknown) => toast.show(errorMessage(err), 'error'));
   }, [sync.stuck, toast]);
+
+  // Usuarios del celular con un cambio que aún no llega a la nube: se vuelve a pedir en cada cambio del envío.
+  const connected = status?.connected === true;
+  useEffect(() => {
+    if (!connected) return;
+    call('cloud.mobilePending').then(setMobilePending).catch(() => undefined);
+  }, [connected, sync.state, sync.pending, sync.lastSyncAt]);
 
   const retry = (ids?: number[]) => {
     call('cloud.retryStuck', ids ? { ids } : {})
@@ -83,7 +92,12 @@ export function Nube() {
       </header>
 
       {status === null ? null : !status.configured ? (
-        <p role="status">Esta versión no tiene la nube configurada.</p>
+        <>
+          <p role="status">Esta versión no tiene la nube configurada.</p>
+          <p className="muted" data-testid="nube-sin-codigo">
+            El código de la tienda y el QR para vincular el celular aparecen cuando la caja se conecta con la nube.
+          </p>
+        </>
       ) : status.connected && sync.state !== 'reconectar' ? (
         <section aria-label="Estado de la nube">
           <p role="status">
@@ -94,6 +108,47 @@ export function Nube() {
             Envío: <strong>{syncLabel(sync)}</strong>
             {sync.lastSyncAt ? <span className="muted"> · último envío {when(sync.lastSyncAt)}</span> : null}
           </p>
+          <section aria-label="Vincular el celular" className="mobile-link">
+            <h2>Vincular el celular</h2>
+            {status.storeCode ? (
+              <>
+                <p className="muted">
+                  {status.mobileUrl
+                    ? 'En el celular, escanea este QR y entra con tu usuario y tu contraseña de la caja (solo si tienes acceso desde el celular).'
+                    : 'En el celular, escribe este código de la tienda cuando te lo pida.'}
+                </p>
+                <p className="store-code" data-testid="codigo-tienda" aria-label={`Código de la tienda: ${status.storeCode.split('').join(' ')}`}>
+                  {status.storeCode}
+                </p>
+                {status.mobileUrl ? (
+                  <>
+                    <div className="qr-box"><QrCode text={status.mobileUrl} label="QR para abrir el celular con el código de la tienda" /></div>
+                    <p className="url">{status.mobileUrl}</p>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <p className="muted" data-testid="codigo-pendiente">
+                El código de la tienda todavía no está disponible. Revisa el internet y abre esta pestaña otra vez.
+              </p>
+            )}
+          </section>
+          {mobilePending.length > 0 ? (
+            <section aria-label="Usuarios del celular pendientes" data-testid="celular-pendientes">
+              <h2>Usuarios del celular pendientes</h2>
+              <p className="muted">Estos cambios ya se aplicaron en la caja. Falta avisarle al celular; se reintenta solo en cuanto haya internet.</p>
+              <ul className="users">
+                {mobilePending.map((u) => (
+                  <li key={u.name} className="user-row">
+                    <div className="user-main">
+                      <strong>{u.name}</strong>
+                      <span className="badge" data-tone={u.error ? 'error' : 'warn'}>{u.error ?? 'Esperando internet'}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {sync.stuck > 0 && stuck.length > 0 ? (
             <section aria-label="Cambios atorados">
               <h2>Cambios atorados</h2>

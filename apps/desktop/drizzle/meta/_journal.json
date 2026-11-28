@@ -50,6 +50,13 @@
       "when": 1795417121742,
       "tag": "0006_ventas",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795823426921,
+      "tag": "0007_usuarios_celular",
+      "breakpoints": true
     }
   ]
 }

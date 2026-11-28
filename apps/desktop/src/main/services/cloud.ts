@@ -19,6 +19,8 @@ interface StoredSession {
   readonly email: string;
   readonly userId: string;
   readonly refreshToken: string;
+  /** Código corto de la tienda (E3). Las sesiones guardadas antes de la E3 no lo traen: se pide una vez. */
+  readonly storeCode?: string;
 }
 
 /** Sesión ya iniciada con la cuenta. Las llamadas van con sus permisos (RLS), nunca con la llave secreta. */
@@ -28,8 +30,8 @@ export interface CloudSession {
   /** ¿Es un usuario espejo del celular (store_users)? Esos no pueden activar una caja. */
   isMobileUser(): Promise<boolean>;
   /** Tienda de la que esta cuenta es dueña, si ya existe. */
-  ownedStore(): Promise<{ id: string; name: string } | null>;
-  createStore(name: string): Promise<{ id: string; name: string }>;
+  ownedStore(): Promise<{ id: string; name: string; code?: string } | null>;
+  createStore(name: string): Promise<{ id: string; name: string; code?: string }>;
   /** Registra el equipo. Rechaza (PosError) si fue revocado. */
   registerDevice(input: { storeId: string; deviceId: string; name: string }): Promise<void>;
 }
@@ -59,6 +61,8 @@ export interface CloudDeps {
   readonly needsReconnect?: () => boolean;
   /** Se conectó, se reconectó o se desconectó: la sincronización debe arrancar o parar. */
   readonly onChange?: () => void;
+  /** Dirección del celular (MAIN_VITE_MONITOR_URL). Sin ella no hay QR, solo el código de tienda. */
+  readonly monitorUrl?: string | null;
 }
 
 const OTHER_STORE = 'Esta caja ya se sincronizó con otra tienda.';
@@ -76,6 +80,8 @@ export class CloudService {
       connected: stored !== null,
       storeName: stored?.storeName ?? null,
       email: stored?.email ?? null,
+      storeCode: stored?.storeCode ?? null,
+      mobileUrl: stored?.storeCode ? mobileUrl(this.deps.monitorUrl ?? null, stored.storeCode) : null,
     };
   }
 
@@ -111,6 +117,7 @@ export class CloudService {
 
       const stored: StoredSession = {
         storeId: store.id, storeName: store.name, email: email.trim(), userId: session.userId, refreshToken: session.refreshToken,
+        ...(store.code ? { storeCode: store.code } : {}),
       };
       settings.set('cloud_session', vault.encrypt(JSON.stringify(stored)));
       settings.set('mode', 'nube');
@@ -152,6 +159,14 @@ export class CloudService {
     return true;
   }
 
+  /** Guarda el código de tienda en una sesión que no lo traía (cifrado, síncrono). false si ya no hay sesión. */
+  saveStoreCode(storeCode: string): boolean {
+    const stored = this.#read();
+    if (stored === null) return false;
+    this.deps.settings.set('cloud_session', this.deps.vault.encrypt(JSON.stringify({ ...stored, storeCode })));
+    return true;
+  }
+
   /** La sesión guardada, para la sincronización (E2). Solo dentro de main. */
   session(): StoredSession | null {
     return this.#read();
@@ -165,10 +180,25 @@ export class CloudService {
       if (typeof parsed !== 'object' || parsed === null) return null;
       const s = parsed as Record<string, unknown>;
       if (['storeId', 'storeName', 'email', 'userId', 'refreshToken'].some((k) => typeof s[k] !== 'string')) return null;
-      return parsed as StoredSession;
+      // Una sesión anterior a la E3 no trae el código; uno que no sea texto se ignora.
+      const { storeCode, ...rest } = parsed as StoredSession & { storeCode?: unknown };
+      return typeof storeCode === 'string' ? { ...rest, storeCode } : rest;
     } catch {
       // No se puede descifrar (otro usuario de Windows, otra PC): se trata como no conectada.
       return null;
     }
+  }
+}
+
+/** `<direccion>?tienda=<codigo>`. Solo http(s). Conserva otros parámetros de la dirección. Sin dirección válida, null. */
+export function mobileUrl(base: string | null, storeCode: string): string | null {
+  if (!base || base.trim() === '') return null;
+  try {
+    const url = new URL(base.trim());
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    url.searchParams.set('tienda', storeCode);
+    return url.toString();
+  } catch {
+    return null;
   }
 }

@@ -13,3 +13,4 @@ export * from './refund';
 export * from './import';
 export * from './bitacora';
 export * from './cloud';
+export * from './mobile-user';

@@ -72,6 +72,18 @@ export interface CloudStatus {
   readonly connected: boolean;
   readonly storeName: string | null;
   readonly email: string | null;
+  /** Código corto de la tienda (6 caracteres). Null si no está conectada o la nube aún no lo dio. */
+  readonly storeCode: string | null;
+  /** Dirección del celular con `?tienda=<codigo>` (para el QR). Null si el build no trae MAIN_VITE_MONITOR_URL. */
+  readonly mobileUrl: string | null;
+}
+
+/** Un usuario del celular cuyo cambio aún no llega a la nube. Sin datos sensibles. */
+export interface MobilePendingUser {
+  readonly name: string;
+  /** Texto fijo del rechazo; null si solo falta internet. */
+  readonly error: string | null;
+  readonly attempts: number;
 }
 
 /** Estado de la sincronización con la nube. Solo conteos: nunca datos de las ventas. */
@@ -111,6 +123,10 @@ export interface UserSummary extends OperatorSummary {
   readonly permissions: readonly string[];
   readonly active: boolean;
   readonly mobileAccess: boolean;
+  /** Ya existe su usuario espejo en la nube. `mobileAccess && !mobileLinked`: falta ponerle su contraseña del celular. */
+  readonly mobileLinked: boolean;
+  /** Hay un cambio (desactivar, activar, quitar el acceso o renombrar) que todavía no llega al espejo. */
+  readonly mobilePending: boolean;
   readonly mustChangePassword: boolean;
   /** ISO en UTC si el usuario está bloqueado ahora mismo; si no, null. */
   readonly lockedUntil: string | null;
@@ -512,14 +528,18 @@ export const contract = {
     role: RoleSchema,
     password: Password,
     permissions: PermissionList.optional(),
-    mobileAccess: z.boolean().optional(),
   })),
   'users.update': channel<UserSummary>()(z.object({
     id: Id,
     name: UserName.optional(),
     role: RoleSchema.optional(),
     permissions: PermissionList.optional(),
-    mobileAccess: z.boolean().optional(),
+  })),
+  /** Con `enabled` la contraseña es obligatoria (main exige 8 o más): se pone en la caja y en el celular a la vez. */
+  'users.setMobileAccess': channel<UserSummary>()(z.object({
+    id: Id,
+    enabled: z.boolean(),
+    password: z.string().min(1, 'Escribe la contraseña.').max(64, 'La contraseña debe tener de 6 a 64 caracteres.').optional(),
   })),
   'users.setPassword': channel<UserSummary>()(z.object({ id: Id, password: Password })),
   'users.setActive': channel<UserSummary>()(z.object({ id: Id, active: z.boolean() })),
@@ -655,6 +675,7 @@ export const contract = {
   'cloud.disconnect': channel<CloudStatus>()(Empty),
   'cloud.sync': channel<SyncStatus>()(Empty),
   'cloud.stuck': channel<StuckChange[]>()(Empty),
+  'cloud.mobilePending': channel<MobilePendingUser[]>()(Empty),
   /** Sin `ids`, reintenta todos los atorados. */
   'cloud.retryStuck': channel<SyncStatus>()(z.object({ ids: z.array(z.number().int().positive()).max(1000).optional() })),
 

@@ -382,3 +382,17 @@ export const saleRefundLines = sqliteTable(
     check('sale_refund_lines_amount_ck', sql`${t.amountCents} >= 0`),
   ],
 );
+
+/**
+ * Estado del usuario espejo del celular (E3), por usuario de la caja. Sin contraseñas ni correos.
+ * `linked_at`: ya existe el espejo en la nube. `pending`: hay que conciliarlo con `sync-user` (desactivar, activar,
+ * quitar el acceso o cambiar el nombre) y todavía no se pudo. `last_error`: rechazo permanente, sin datos.
+ */
+export const mobileUserSync = sqliteTable('mobile_user_sync', {
+  operatorId: text().primaryKey().references(() => operators.id),
+  linkedAt: text(),
+  pending: integer({ mode: 'boolean' }).notNull().default(false),
+  attempts: integer().notNull().default(0),
+  lastError: text(),
+  updatedAt: text().notNull(),
+});

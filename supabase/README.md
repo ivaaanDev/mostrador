@@ -29,6 +29,50 @@ MAIN_VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
    **El instalador de Windows** (GitHub Actions) toma esos mismos dos valores de las **variables** del repositorio, no de secretos (la llave publicable no es secreta): repositorio → *Settings* → *Secrets and variables* → *Actions* → pestaña **Variables** → *New repository variable*, con los nombres `MAIN_VITE_SUPABASE_URL` y `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY`. Solo el paso `dist:win` las recibe: las pruebas y las e2e se construyen sin nube. Sin las variables, el instalador sale sin nube («Esta versión no tiene la nube configurada.»). **El instalador del piloto debe construirse con el proyecto de la clienta**: las filas ya enviadas no se reenvían a otro proyecto.
 8. El celular lee la URL y la llave publicable de `apps/monitor/.env.local` (`VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`).
 
+## Usuarios del celular: la función `sync-user` (E3)
+
+La caja crea y mantiene el usuario espejo de cada persona con acceso desde el celular llamando a la Edge Function `sync-user` (`supabase/functions/sync-user/`) con la sesión de la cuenta de la tienda. La función usa la llave `service_role`, que **solo existe en su entorno**: nunca en el repo, la caja ni el celular.
+
+**Una vez por proyecto (lo haces tú):**
+
+```bash
+supabase db push                          # incluye 20261128000001_codigo_tienda (código de tienda)
+supabase functions deploy sync-user       # toma verify_jwt = false de config.toml: la función verifica el JWT ella misma
+```
+
+1. **Llave de la función.** Supabase inyecta `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` en las Edge Functions. Revisa en el panel (*Edge Functions → sync-user → Secrets*) que `SUPABASE_SERVICE_ROLE_KEY` exista. Si tu proyecto solo tiene llaves nuevas y falta, ponla desde tu terminal: `supabase secrets set SUPABASE_SERVICE_ROLE_KEY=<sb_secret_…>`. Si falta, la función responde `INTERNO` y en su log dice «falta la configuración del entorno».
+2. **Auth → Sign In / Providers → Email:** activo. **Allow new users to sign up** sigue **desactivado** (la función crea los usuarios con la llave secreta, no por registro).
+3. **Auth → Providers → Email → «Minimum password length» = 8** y deja **activada** la protección de contraseñas filtradas (*Prevent use of leaked passwords*). Si Auth rechaza una contraseña por débil o filtrada, la caja muestra «Esa contraseña es muy fácil de adivinar; usa otra» y no cambia nada.
+4. **Dirección del celular para el QR (opcional):** `MAIN_VITE_MONITOR_URL` en `apps/desktop/.env.local` y, para el instalador, como variable del repositorio en GitHub (igual que las de Supabase). Sin ella, la pestaña Nube muestra solo el código de la tienda en grande.
+
+Qué hace la función (concilia con lo que dice `store_users`; reintentarla es seguro):
+
+| La fila dice | La función |
+|---|---|
+| activo y con acceso al celular | crea o actualiza el espejo (correo `<usuario>.<codigo>@pos.invalid`, contraseña si viene), quita el baneo y liga `auth_user_id` |
+| desactivado o sin acceso | banea al espejo y cierra sus sesiones |
+| otro nombre | cambia el correo |
+
+Responde 401 sin sesión, **403 si quien llama no es `owner` de esa tienda**, 404 si el usuario no existe **en esa tienda** (se busca por tienda e id juntos), 409 si el nombre de entrada choca o la cuenta es de la tienda, 422 `CONTRASENA_DEBIL`. Nunca guarda ni registra la contraseña.
+
+**Probarla en tu máquina** (Fedora con podman; sirve al `supabase start` de más abajo, pero con el edge runtime activo):
+
+```bash
+systemctl --user enable --now podman.socket
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+
+supabase stop
+supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,mailpit
+supabase db reset                                  # el volumen viejo no trae las migraciones nuevas
+supabase functions serve > /tmp/functions.log 2>&1 &
+eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SERVICE_ROLE_KEY)=')"
+SUPABASE_IT_URL=$API_URL SUPABASE_IT_PUBLISHABLE_KEY=$PUBLISHABLE_KEY \
+SUPABASE_IT_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY SUPABASE_IT_FUNCTIONS_LOG=/tmp/functions.log \
+  npm run test:cloud -w @pos/desktop
+```
+
+`SUPABASE_IT_SERVICE_ROLE_KEY` es la llave del stack LOCAL y solo sirve para fabricar un caso que la caja nunca produce (una cuenta de tienda mal ligada); sin ella esa prueba se salta. `SUPABASE_IT_FUNCTIONS_LOG` hace que la prueba compruebe que la contraseña no está en el log de la función.
+
 ## Qué hay en la nube (E1)
 
 - `20261005000000_base`: tiendas, miembros y equipos (la cuenta de la tienda es `owner`).
@@ -37,6 +81,7 @@ MAIN_VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 - `20261125000003_lectura_celular`: qué lee cada usuario del celular según sus permisos. El costo y la ganancia solo con `reportes.ver`.
 - `20261127000001_latido` (E2): `device_heartbeat(p_device)`, la hora del servidor en `devices.last_seen_at` cada 60 s y `revoked_at` de vuelta; solo la cuenta dueña de la tienda del equipo.
 - `20261127000002_sync_permisos` (E2): permisos que faltaban para el upsert real (`store_users` y `sale_lines`).
+- `20261128000001_codigo_tienda` (E3): `stores.code` (6 caracteres sin ambiguos, único, congelado) y `revoke_mobile_sessions()` (solo `service_role`).
 
 Quién escribe y quién lee:
 
@@ -82,6 +127,8 @@ eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
 SUPABASE_IT_URL=$API_URL SUPABASE_IT_PUBLISHABLE_KEY=$PUBLISHABLE_KEY npm run test:cloud -w @pos/desktop
 supabase stop
 ```
+
+Ojo: `npm run test:cloud` corre también la prueba de `sync-user` (E3). Sin `functions serve` esa se queda sin función que llamar y falla: para solo la sincronización, usa `vitest run src/main/services/sync.integration.test.ts`, o sirve la función como en la sección de arriba.
 
 No uses estas variables con un proyecto remoto: la prueba crea cuentas y tiendas.
 

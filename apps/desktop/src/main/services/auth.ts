@@ -43,6 +43,12 @@ const lockedError = (msLeft: number): PosError => {
 export class AuthService {
   #id: string | null = null;
 
+  /**
+   * E3: se llama antes de guardar la contraseña nueva. Un usuario con acceso desde el celular cambia primero su espejo
+   * (pide internet); si lanza, la contraseña de la caja no cambia. Lo conecta `createServices`.
+   */
+  beforePasswordChange: ((id: string, next: string) => Promise<void>) | null = null;
+
   constructor(
     private readonly db: Db,
     private readonly audit: Audit,
@@ -94,6 +100,7 @@ export class AuthService {
     if (!id) throw new PosError('SIN_SESION', 'Inicia sesión para continuar.');
     await this.#checkPassword(id, current);
     if (current === next) throw new PosError('VALIDACION', 'La contraseña nueva debe ser distinta de la actual.');
+    await this.beforePasswordChange?.(id, next);
     const passwordHash = await hashPassword(next);
     if (this.#id !== id) throw new PosError('SIN_SESION', 'Inicia sesión para continuar.');
     this.db.update(operators)

@@ -704,10 +704,15 @@ test('el admin da de alta a un cajero; este entra directo (la caja ya está abie
   await page.getByRole('button', { name: 'Nuevo usuario' }).click();
   await page.getByLabel('Nombre', { exact: true }).fill('Rosa');
   await page.getByLabel('Contraseña temporal').fill('temporal-1');
+  // El acceso desde el celular pide la nube. En esta versión (sin nube) el usuario SÍ se crea, y la ventana dice qué falta.
   await page.getByLabel('Acceso desde el celular').check();
   await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.locator('.toast[data-visible]')).toContainText('Se creó a Rosa, pero no se pudo dar acceso desde el celular');
+  await expect(page.locator('.toast[data-visible]')).toContainText('Conecta la caja a la nube');
   await expect(page.getByRole('list', { name: 'Usuarios' }).getByText('Rosa')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Usuarios' }).locator('li', { hasText: 'Rosa' })).toContainText('Celular');
+  const rosaRow = page.getByRole('list', { name: 'Usuarios' }).locator('li', { hasText: 'Rosa' });
+  await expect(rosaRow).not.toContainText('Celular'); // no quedó con acceso: la caja no cambió nada
+  await expect(rosaRow).toContainText('Contraseña temporal'); // y su contraseña sigue siendo la temporal
 
   await page.getByRole('button', { name: 'Cambiar usuario' }).click();
   await pickUser(/Rosa/);
@@ -1218,11 +1223,25 @@ test('nube: el admin ve la pestaña «Nube» y el cajero ni la ve ni llama a sus
     await expect(page.getByRole('button', { name: 'Conectar' })).toBeDisabled(); // sin correo ni contraseña
   } else {
     await expect(page.getByText('Esta versión no tiene la nube configurada.')).toBeVisible();
+    // El código de la tienda y el QR salen de la nube: sin ella, la pantalla lo explica y no inventa nada.
+    await expect(page.getByTestId('nube-sin-codigo')).toContainText('aparecen cuando la caja se conecta con la nube');
+    await expect(page.getByTestId('codigo-tienda')).toHaveCount(0);
+    await expect(page.getByTestId('qr-celular')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Vincular el celular' })).toHaveCount(0);
     expect(await invoke('cloud.connect', { email: 'duena@tienda.mx', password: 'x' }))
       .toMatchObject({ ok: false, error: { code: 'VALIDACION', message: 'Esta versión no tiene la nube configurada.' } });
   }
   // Desconectar sin estar conectada no truena.
   expect(await invoke('cloud.disconnect')).toMatchObject({ ok: true, data: { connected: false } });
+  expect(await invoke('cloud.status')).toMatchObject({ ok: true, data: { storeCode: null, mobileUrl: null } });
+  // Sin nube no hay usuarios del celular pendientes, y dar acceso avisa en lugar de cambiar algo.
+  expect(await invoke('cloud.mobilePending')).toMatchObject({ ok: true, data: [] });
+  const users = (await invoke('users.list')) as { ok: true; data: Array<{ id: string; name: string }> };
+  const rosa = users.data.find((u) => u.name === 'Rosa')!;
+  expect(await invoke('users.setMobileAccess', { id: rosa.id, enabled: true, password: 'clave-del-celular-1' }))
+    .toMatchObject({ ok: false, error: { code: 'VALIDACION', message: expect.stringContaining('Conecta la caja a la nube') } });
+  expect(await invoke('users.setMobileAccess', { id: rosa.id, enabled: true, password: '1234567' }))
+    .toMatchObject({ ok: false, error: { code: 'VALIDACION', message: expect.stringContaining('8 caracteres') } });
 
   // El cajero no ve la pestaña y main le niega los tres canales.
   await page.getByRole('button', { name: 'Cambiar usuario' }).click();
@@ -1230,9 +1249,10 @@ test('nube: el admin ve la pestaña «Nube» y el cajero ni la ve ni llama a sus
   await typePassword('clave-rosa-1');
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Nube', exact: true })).toHaveCount(0);
-  for (const channel of ['cloud.status', 'cloud.disconnect'] as const) {
+  for (const channel of ['cloud.status', 'cloud.disconnect', 'cloud.mobilePending'] as const) {
     expect(await invoke(channel)).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
   }
+  expect(await invoke('users.setMobileAccess', { id: rosa.id, enabled: false })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
   expect(await invoke('cloud.connect', { email: 'a@b.mx', password: 'x' })).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
 
   // Se deja la sesión del admin, como la encontraron las pruebas de antes.

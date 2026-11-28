@@ -1,7 +1,8 @@
 name: Supabase
 
 # 1) Levanta Postgres con el esquema de Supabase y corre las pruebas de RLS (pgTAP) de supabase/tests.
-# 2) Levanta Auth y la API en local y corre la prueba de sincronización de la caja contra ellas (E2).
+# 2) Levanta Auth, la API y las Edge Functions en local; corre la prueba de sincronización de la caja (E2) y la de
+#    usuarios del celular con la función sync-user (E3). Comprueba que la contraseña no queda en el log de la función.
 # No usa secretos ni toca ningún proyecto remoto. El trabajo de Windows no cambia.
 
 on:
@@ -56,15 +57,39 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      # Base de datos, Auth y la API REST; sin estudio, almacenamiento, realtime ni el resto.
+      # Base de datos, Auth, la API REST y las Edge Functions; sin estudio, almacenamiento, realtime ni el resto.
       - name: Levantar Supabase local
-        run: supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,mailpit
+        run: supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,mailpit
 
-      - name: Sincronización de la caja contra Supabase local
+      # sync-user usa la llave service_role DEL STACK LOCAL (la inyecta la CLI en el entorno de la función; no es un secreto).
+      - name: Servir las Edge Functions
         run: |
-          eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
+          nohup supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
+          for i in $(seq 1 60); do
+            eval "$(supabase status -o env | grep -E '^API_URL=')"
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API_URL/functions/v1/sync-user" -H 'content-type: application/json' -d '{}' || true)
+            [ "$code" = "400" ] && exit 0
+            sleep 2
+          done
+          echo "La función no respondió"; cat "$RUNNER_TEMP/functions.log"; exit 1
+
+      - name: Sincronización de la caja y usuarios del celular contra Supabase local
+        run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SERVICE_ROLE_KEY)=')"
           export SUPABASE_IT_URL="$API_URL" SUPABASE_IT_PUBLISHABLE_KEY="$PUBLISHABLE_KEY"
+          export SUPABASE_IT_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_IT_FUNCTIONS_LOG="$RUNNER_TEMP/functions.log"
           npm run test:cloud -w @pos/desktop
+
+      - name: La contraseña no quedó en el log de la función ni en el del contenedor
+        run: |
+          for secret in clave-unica-del-celular-9X7 segunda-clave-del-celular-2 otra-clave-nueva-1; do
+            if grep -q "$secret" "$RUNNER_TEMP/functions.log"; then echo "Contraseña en functions.log"; exit 1; fi
+            if docker logs "supabase_edge_runtime_mostrador" 2>&1 | grep -q "$secret"; then echo "Contraseña en el log del contenedor"; exit 1; fi
+          done
+
+      - name: Log de la función (si algo falló)
+        if: failure()
+        run: cat "$RUNNER_TEMP/functions.log" || true
 
       - name: Apagar Supabase
         if: always()

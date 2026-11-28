@@ -54,15 +54,15 @@ describe('alta', () => {
     await expect(users.create({ name: 'DUEÑA', role: 'cajero', password: 'clave-larga' })).rejects.toMatchObject({ code: 'CONFLICTO' });
   });
 
-  it('guarda «Acceso desde el celular» sin tocar la nube', async () => {
+  it('el alta nunca da acceso desde el celular: eso pasa por setMobileAccess (con contraseña y nube)', async () => {
     const admin = await seedOperator(t.db, { role: 'admin' });
     const users = new UsersService(t.db, t.audit, actingAs(admin.id));
-    const rosa = await users.create({ name: 'Rosa', role: 'cajero', password: 'clave-de-rosa', mobileAccess: true });
-    expect(rosa.mobileAccess).toBe(true);
-    expect(row(rosa.id).mobileAccess).toBe(true);
-    const edited = users.update({ id: rosa.id, mobileAccess: false });
-    expect(edited.mobileAccess).toBe(false);
-    expect(users.list().find((u) => u.id === rosa.id)?.mobileAccess).toBe(false);
+    const rosa = await users.create({ name: 'Rosa', role: 'cajero', password: 'clave-de-rosa' });
+    expect(rosa).toMatchObject({ mobileAccess: false, mobileLinked: false, mobilePending: false });
+    expect(row(rosa.id).mobileAccess).toBe(false);
+    // Sin el servicio del celular (versión sin nube) no hay forma de activarlo.
+    await expect(users.setMobileAccess(rosa.id, true, 'clave-larga-123')).rejects.toMatchObject({ code: 'VALIDACION' });
+    expect(row(rosa.id).mobileAccess).toBe(false);
   });
 
   it('sin sesión no se puede crear nada', async () => {
@@ -160,7 +160,9 @@ describe('lo que sale hacia la ventana y la nube', () => {
     const admin = await seedOperator(t.db, { role: 'admin' });
     const users = new UsersService(t.db, t.audit, actingAs(admin.id));
     const rosa = await users.create({ name: 'Rosa', role: 'cajero', password: 'clave-de-rosa' });
-    users.update({ id: rosa.id, mobileAccess: true });
+    // Un usuario con acceso guardado desde la B1: su fila en `outbox` lo dice, pero sin secretos.
+    t.db.update(operators).set({ mobileAccess: true }).where(eq(operators.id, rosa.id)).run();
+    users.update({ id: rosa.id, role: 'cajero' });
 
     const listed = JSON.stringify(users.list());
     const queued = t.db.select().from(outbox).all().filter((o) => o.entity === 'operators');

@@ -174,3 +174,18 @@ body { overflow: hidden; }
 .bitacora-total { margin: 0; }
 .bitacora-open { display: grid; gap: var(--pos-space-1); padding: var(--pos-space-3); background: var(--pos-surface); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); }
 .bitacora-open ul { margin: 0; padding-left: var(--pos-space-4); }
+
+/* Vincular el celular (pestaña Nube) */
+.mobile-link { display: grid; gap: var(--pos-space-3); justify-items: start; }
+.store-code {
+  font-size: var(--pos-text-2xl);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  padding: var(--pos-space-2) var(--pos-space-4);
+  border: 2px solid var(--pos-line-strong);
+  border-radius: var(--pos-radius-m);
+  background: var(--pos-surface);
+  user-select: all;
+}
+.mobile-link .qr-box { padding: var(--pos-space-3); border: 1px solid var(--pos-line); border-radius: var(--pos-radius-m); background: var(--pos-surface); }
+.mobile-link .url { color: var(--pos-ink-2); font-size: var(--pos-text-sm); overflow-wrap: anywhere; }

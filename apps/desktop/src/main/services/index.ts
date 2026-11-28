@@ -25,6 +25,7 @@ import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
 import { TicketService } from './ticket';
 import { UsersService } from './users';
+import { MobileUsersService, type MobileUsersTransport } from './mobile-users';
 import { VentasService } from './ventas';
 
 export type Emit = <E extends EventName>(event: E, payload: EventPayload<E>) => void;
@@ -49,6 +50,7 @@ export interface AppServices {
   readonly backup: BackupService;
   readonly cloud: CloudService;
   readonly sync: SyncService;
+  readonly mobile: MobileUsersService;
   readonly flags: { recoveredFromCrash: boolean };
   setupStatus(): SetupStatus;
   createLocalStore(input: { storeName: string; adminName: string; adminPassword: string }): Promise<SetupStatus>;
@@ -65,12 +67,19 @@ export function createServices(deps: {
   log: Logger;
   emit: Emit;
   /** La nube: `api` es null si esta versión no la trae configurada. Sin `vault`, no se puede conectar. */
-  cloud?: { api: CloudApi | null; vault: Vault; transport?: SyncTransport | null };
+  cloud?: {
+    api: CloudApi | null;
+    vault: Vault;
+    transport?: SyncTransport | null;
+    /** Usuarios del celular (E3): upsert de `store_users` y `sync-user`. */
+    mobileTransport?: MobileUsersTransport | null;
+    /** Dirección del celular (MAIN_VITE_MONITOR_URL), para el QR. */
+    monitorUrl?: string | null;
+  };
 }): AppServices {
   const settings = createSettings(deps.db);
   const audit = createAudit(deps.db);
   const auth = new AuthService(deps.db, audit, (op) => deps.emit('session.changed', op));
-  const users = new UsersService(deps.db, audit, auth);
   const cash = new CashService(deps.db, audit, (status) => deps.emit('cash.changed', status));
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
@@ -90,6 +99,7 @@ export function createServices(deps: {
 
   // La sincronización y la nube se necesitan entre sí: `cloud` avisa cuando cambia la sesión y `sync` dice si hay que reconectar.
   let syncRef: SyncService | null = null;
+  let mobileRef: MobileUsersService | null = null;
   const cloud = new CloudService({
     settings, audit, log: deps.log,
     needsReconnect: () => syncRef?.needsReconnect() ?? false,
@@ -98,6 +108,7 @@ export function createServices(deps: {
     vault: deps.cloud?.vault ?? { isAvailable: () => false, encrypt: () => '', decrypt: () => '' },
     currentOperatorId: () => auth.current()?.id ?? null,
     deviceName: () => `Caja ${(settings.get('device_id') ?? '').slice(0, 8)}`.trim(),
+    monitorUrl: deps.cloud?.monitorUrl ?? null,
   });
 
   const sync = new SyncService({
@@ -105,8 +116,20 @@ export function createServices(deps: {
     transport: deps.cloud?.transport ?? null,
     emit: (status) => deps.emit('cloud.sync', status),
     currentOperatorId: () => auth.current()?.id ?? null,
+    // Tras cada pasada con internet se atienden los cambios pendientes de los usuarios del celular (E3).
+    afterPass: async () => { await mobileRef?.retryPending(); },
   });
   syncRef = sync;
+
+  // Usuarios del celular: hablan con la nube SOLO a través de `sync.withAccessToken` (un solo dueño del refresh token).
+  const mobile = new MobileUsersService({
+    db: deps.db, audit, cloud, log: deps.log,
+    withToken: (fn) => sync.withAccessToken(fn),
+    transport: deps.cloud?.mobileTransport ?? null,
+  });
+  mobileRef = mobile;
+  auth.beforePasswordChange = (id, next) => mobile.beforePasswordChange(id, next);
+  const users = new UsersService(deps.db, audit, auth, Date.now, mobile);
 
   return {
     db: deps.db,
@@ -128,6 +151,7 @@ export function createServices(deps: {
     backup,
     cloud,
     sync,
+    mobile,
     flags: { recoveredFromCrash: false },
     setupStatus: () => setupStatus(settings),
     createLocalStore: (input) => createLocalStore({ db: deps.db, settings, audit }, input),

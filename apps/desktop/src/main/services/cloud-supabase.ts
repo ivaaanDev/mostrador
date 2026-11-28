@@ -39,16 +39,19 @@ export function createSupabaseApi(url: string, publishableKey: string): CloudApi
 
         async ownedStore() {
           const { data: rows, error: e } = await client
-            .from('store_members').select('store:stores(id, name)').eq('user_id', userId).eq('role', 'owner').limit(1);
+            .from('store_members').select('store:stores(id, name, code)').eq('user_id', userId).eq('role', 'owner').limit(1);
           if (e) return fail(NETWORK);
-          const store = (rows[0] as { store: { id: string; name: string } | null } | undefined)?.store;
+          const store = (rows[0] as { store: { id: string; name: string; code: string } | null } | undefined)?.store;
           return store ?? null;
         },
 
         async createStore(name) {
           const { data: id, error: e } = await client.rpc('create_store', { p_name: name });
           if (e || typeof id !== 'string') return fail(NETWORK);
-          return { id, name };
+          const { data: rows, error: e2 } = await client.from('stores').select('code').eq('id', id).limit(1);
+          if (e2) return fail(NETWORK);
+          const code = (rows[0] as { code: string } | undefined)?.code;
+          return { id, name, ...(code ? { code } : {}) };
         },
 
         async registerDevice({ storeId, deviceId, name }) {
