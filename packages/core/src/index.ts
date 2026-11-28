@@ -14,3 +14,4 @@ export * from './import';
 export * from './bitacora';
 export * from './cloud';
 export * from './mobile-user';
+export * from './commands';

@@ -22,7 +22,8 @@ select is(
   (select array_agg(c.relname::text order by c.relname) from pg_class c
     join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
     join pg_attribute a on a.attrelid = c.oid and a.attname = 'store_id' and not a.attisdropped
-   where c.relkind = 'r' and c.relname not in ('store_members', 'devices')),
+   -- store_commands (E4) no es un espejo: la caja no la sube, la resuelve. Lo cubre comandos.test.sql.
+   where c.relkind = 'r' and c.relname not in ('store_members', 'devices', 'store_commands')),
   array['audit_log', 'cash_movements', 'cash_sessions', 'departments', 'product_barcodes', 'products', 'sale_lines',
         'sale_refund_lines', 'sale_refunds', 'sales', 'stock_movements', 'store_users', 'ticket_events'],
   'toda tabla con store_id está cubierta por esta prueba (si agregas una tabla espejo, agrégala aquí)');

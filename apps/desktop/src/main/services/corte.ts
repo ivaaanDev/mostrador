@@ -20,7 +20,7 @@ import type { Db } from '../db';
 import type { CashCutReceipt, Printer } from '../devices/printer';
 import { cashMovements, cashSessions, departments, operators, outbox, products, saleLines, saleRefundLines, saleRefunds, sales } from '../db/schema';
 import { PosError } from '../errors';
-import type { Audit } from './audit';
+import type { Audit, AuditEntry } from './audit';
 import type { CashService } from './cash';
 import { PRINTER_NOT_CONFIGURED } from './sales';
 import type { Tx } from './stock';
@@ -30,6 +30,24 @@ type Q = Db | Tx;
 type SessionRow = typeof cashSessions.$inferSelect;
 
 export const MAX_HISTORY = 60;
+
+/** Lo que dice un comando de caja del celular cuando la caja abierta ya no es la que él vio. */
+export const CASH_CHANGED = 'La caja ya cambió.';
+
+/** Lo que queda en la bitácora de una entrada o salida. Lo usan la ventana y los comandos del celular. */
+export const movementAuditEntry = (operatorId: string, type: CashMovementType, row: { id: string; amountCents: number; reason: string }): AuditEntry => ({
+  action: type === 'entrada' ? 'caja.entrada' : 'caja.salida', operatorId, entity: 'cash_movements', entityId: row.id,
+  data: { montoCentavos: row.amountCents, motivo: row.reason },
+});
+
+/** Lo que queda en la bitácora del cierre de caja. */
+export const closeAuditEntry = (operatorId: string, sessionId: string, snapshot: CashCutSnapshot): AuditEntry => ({
+  action: 'caja.cerrada', operatorId, entity: 'cash_sessions', entityId: sessionId,
+  data: {
+    esperadoCentavos: snapshot.cut.expectedCents, contadoCentavos: snapshot.countedCents,
+    diferenciaCentavos: snapshot.differenceCents, ticketsAbiertos: snapshot.openTickets,
+  },
+});
 
 export interface MovementInput {
   readonly movementId: string;
@@ -60,55 +78,60 @@ export class CorteService {
 
   #move(type: CashMovementType, input: MovementInput): CashMovementResult {
     const actor = this.#actor(type === 'entrada' ? 'caja.entrada' : 'caja.salida');
-    const reason = input.reason.trim();
-    if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) {
-      throw new PosError('VALIDACION', 'El monto debe ser mayor que cero, en centavos enteros.');
-    }
-    if (reason.length < 1 || reason.length > 120) throw new PosError('VALIDACION', 'El motivo es obligatorio y de hasta 120 letras.');
-
     const at = new Date(this.now());
-    const done = this.db.transaction((tx) => {
-      // Mismo movimiento otra vez (doble Enter, reintento): se responde el que ya existe, sin escribir.
-      const existing = tx.select().from(cashMovements).where(eq(cashMovements.id, input.movementId)).get();
-      if (existing) {
-        if (existing.type !== type || existing.amountCents !== input.amountCents) {
-          throw new PosError('CONFLICTO', 'Ese identificador de movimiento ya se usó con otros datos.');
-        }
-        return { row: existing, replayed: true };
-      }
+    const done = this.db.transaction((tx) => this.moveIn(tx, actor, type, input, at));
 
-      const open = this.#openSession(tx);
-      if (!open) throw new PosError('CONFLICTO', 'Abre la caja antes de mover efectivo.');
-      if (type === 'salida') {
-        const message = withdrawalCheck(this.#cutFor(tx, open).expectedCents, input.amountCents);
-        if (message) throw new PosError('VALIDACION', message);
-      }
-      const row = tx.insert(cashMovements).values({
-        id: input.movementId,
-        cashSessionId: open.id,
-        type,
-        amountCents: input.amountCents,
-        reason,
-        operatorId: actor.id,
-        businessDate: businessDate(at),
-        createdAt: at.toISOString(),
-      }).returning().get();
-      tx.insert(outbox).values({ entity: 'cash_movements', entityId: row.id, op: 'upsert', payload: row, createdAt: row.createdAt }).run();
-      return { row, replayed: false };
-    });
-
-    if (!done.replayed) {
-      this.audit({
-        action: type === 'entrada' ? 'caja.entrada' : 'caja.salida', operatorId: actor.id, entity: 'cash_movements', entityId: done.row.id,
-        data: { montoCentavos: done.row.amountCents, motivo: done.row.reason },
-      });
-    }
+    if (!done.replayed) this.audit(movementAuditEntry(actor.id, type, done.row));
     const movement: CashMovementView = {
       id: done.row.id, type, amountCents: done.row.amountCents, reason: done.row.reason,
       operatorName: this.#operatorName(this.db, done.row.operatorId), createdAt: done.row.createdAt,
     };
     const owner = this.db.select().from(cashSessions).where(eq(cashSessions.id, done.row.cashSessionId)).get();
     return { movement, expectedCents: owner ? this.#cutFor(this.db, owner).expectedCents : 0 };
+  }
+
+  /**
+   * La entrada o salida, dentro de la transacción de quien llama (la ventana o un comando del celular). No revisa
+   * permisos: eso es de quien llama. Con `expectedSessionId`, la caja abierta DEBE ser esa («La caja ya cambió.»).
+   * Idempotente por `movementId`: el mismo movimiento otra vez responde el que ya existe, sin escribir.
+   */
+  moveIn(
+    tx: Tx, actor: CurrentOperator, type: CashMovementType, input: MovementInput, at: Date, expectedSessionId?: string,
+  ): { row: typeof cashMovements.$inferSelect; replayed: boolean } {
+    const reason = input.reason.trim();
+    if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) {
+      throw new PosError('VALIDACION', 'El monto debe ser mayor que cero, en centavos enteros.');
+    }
+    if (reason.length < 1 || reason.length > 120) throw new PosError('VALIDACION', 'El motivo es obligatorio y de hasta 120 letras.');
+
+    // Mismo movimiento otra vez (doble Enter, reintento): se responde el que ya existe, sin escribir.
+    const existing = tx.select().from(cashMovements).where(eq(cashMovements.id, input.movementId)).get();
+    if (existing) {
+      if (existing.type !== type || existing.amountCents !== input.amountCents) {
+        throw new PosError('CONFLICTO', 'Ese identificador de movimiento ya se usó con otros datos.');
+      }
+      return { row: existing, replayed: true };
+    }
+
+    const open = this.#openSession(tx);
+    if (expectedSessionId !== undefined && open?.id !== expectedSessionId) throw new PosError('CONFLICTO', CASH_CHANGED);
+    if (!open) throw new PosError('CONFLICTO', 'Abre la caja antes de mover efectivo.');
+    if (type === 'salida') {
+      const message = withdrawalCheck(this.#cutFor(tx, open).expectedCents, input.amountCents);
+      if (message) throw new PosError('VALIDACION', message);
+    }
+    const row = tx.insert(cashMovements).values({
+      id: input.movementId,
+      cashSessionId: open.id,
+      type,
+      amountCents: input.amountCents,
+      reason,
+      operatorId: actor.id,
+      businessDate: businessDate(at),
+      createdAt: at.toISOString(),
+    }).returning().get();
+    tx.insert(outbox).values({ entity: 'cash_movements', entityId: row.id, op: 'upsert', payload: row, createdAt: row.createdAt }).run();
+    return { row, replayed: false };
   }
 
   // ---------------------------------------------------------------- corte de la caja abierta
@@ -130,35 +153,11 @@ export class CorteService {
   /** Cierra la caja con el efectivo contado. Los tickets con renglones se quedan para la siguiente caja. */
   async close(countedCents: number, print: boolean): Promise<CashCloseResult> {
     const actor = this.#actor('caja.corte');
-    if (!Number.isSafeInteger(countedCents) || countedCents < 0) {
-      throw new PosError('VALIDACION', 'El efectivo contado debe ser un monto en centavos enteros y sin negativos.');
-    }
     const closedAt = new Date(this.now()).toISOString();
 
-    const done = this.db.transaction((tx) => {
-      const open = this.#openSession(tx);
-      if (!open) throw new PosError('CONFLICTO', 'La caja ya está cerrada.');
-      const full = this.#cutFor(tx, open);
-      const differenceCents = cashDifference(countedCents, full.expectedCents);
-      const openTickets = this.tickets.openTicketCount(tx);
-      const snapshot: CashCutSnapshot = { cut: full, countedCents, differenceCents, openTickets };
+    const done = this.db.transaction((tx) => this.closeIn(tx, actor, countedCents, closedAt));
 
-      const updated = tx.update(cashSessions)
-        .set({ closedAt, closedBy: actor.id, countedCents, expectedCents: full.expectedCents, cutSummary: snapshot })
-        .where(and(eq(cashSessions.id, open.id), isNull(cashSessions.closedAt)))
-        .returning().get();
-      if (!updated) throw new PosError('CONFLICTO', 'La caja ya está cerrada.');
-      tx.insert(outbox).values({ entity: 'cash_sessions', entityId: updated.id, op: 'upsert', payload: updated, createdAt: closedAt }).run();
-      return { updated, snapshot, openedByName: this.#operatorName(tx, open.openedBy) };
-    });
-
-    this.audit({
-      action: 'caja.cerrada', operatorId: actor.id, entity: 'cash_sessions', entityId: done.updated.id,
-      data: {
-        esperadoCentavos: done.snapshot.cut.expectedCents, contadoCentavos: countedCents,
-        diferenciaCentavos: done.snapshot.differenceCents, ticketsAbiertos: done.snapshot.openTickets,
-      },
-    });
+    this.audit(closeAuditEntry(actor.id, done.updated.id, done.snapshot));
     this.cash.notify();
 
     const cut = redactCashCut(done.snapshot.cut, can(actor, 'reportes.ver'));
@@ -169,6 +168,32 @@ export class CorteService {
       }, done.updated.id)
       : null;
     return { cut, countedCents, differenceCents: done.snapshot.differenceCents, openTickets: done.snapshot.openTickets, printWarning };
+  }
+
+  /**
+   * El cierre, dentro de la transacción de quien llama (la ventana o un comando del celular): cierra la `cash_session`,
+   * guarda la foto del corte y escribe `outbox`. No revisa permisos ni avisa: eso es de quien llama. Con
+   * `expectedSessionId`, la caja abierta DEBE ser esa («La caja ya cambió.»).
+   */
+  closeIn(tx: Tx, actor: CurrentOperator, countedCents: number, closedAt: string, expectedSessionId?: string) {
+    if (!Number.isSafeInteger(countedCents) || countedCents < 0) {
+      throw new PosError('VALIDACION', 'El efectivo contado debe ser un monto en centavos enteros y sin negativos.');
+    }
+    const open = this.#openSession(tx);
+    if (expectedSessionId !== undefined && open?.id !== expectedSessionId) throw new PosError('CONFLICTO', CASH_CHANGED);
+    if (!open) throw new PosError('CONFLICTO', 'La caja ya está cerrada.');
+    const full = this.#cutFor(tx, open);
+    const differenceCents = cashDifference(countedCents, full.expectedCents);
+    const openTickets = this.tickets.openTicketCount(tx);
+    const snapshot: CashCutSnapshot = { cut: full, countedCents, differenceCents, openTickets };
+
+    const updated = tx.update(cashSessions)
+      .set({ closedAt, closedBy: actor.id, countedCents, expectedCents: full.expectedCents, cutSummary: snapshot })
+      .where(and(eq(cashSessions.id, open.id), isNull(cashSessions.closedAt)))
+      .returning().get();
+    if (!updated) throw new PosError('CONFLICTO', 'La caja ya está cerrada.');
+    tx.insert(outbox).values({ entity: 'cash_sessions', entityId: updated.id, op: 'upsert', payload: updated, createdAt: closedAt }).run();
+    return { updated, snapshot, openedByName: this.#operatorName(tx, open.openedBy) };
   }
 
   /** Imprime el corte de la caja abierta. */

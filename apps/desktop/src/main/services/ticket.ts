@@ -17,8 +17,8 @@ import {
   type Permission, type TicketLineData,
 } from '@pos/core';
 import {
-  StoredTicket, type AddBarcodeResult, type CurrentOperator, type ProductSummary, type TicketLine, type TicketSource,
-  type TicketState, type TicketSummary, type TicketView,
+  StoredTicket, type AddBarcodeResult, type CurrentOperator, type ProductSummary, type TicketLine, type TicketOrigin,
+  type TicketSource, type TicketState, type TicketSummary, type TicketView,
 } from '@pos/contracts';
 import type { Db } from '../db';
 import { drafts, outbox, productBarcodes, products, settings, ticketEvents, TICKET_EVENT_TYPES } from '../db/schema';
@@ -279,19 +279,62 @@ export class TicketService {
     if (current && current.data.lines.length > 0) this.#require(actor, 'venta.eliminarTicket');
     return this.#writeState(null, (tx, ctx) => {
       const active = this.#ensureActive(tx, ctx.actor.id, ctx.at);
-      // Un renglón por evento: la pantalla de la C2 necesita cantidad e importe de cada uno.
-      for (const line of active.data.lines) {
-        this.#event(tx, ctx, {
-          type: 'ticket_eliminado', source: 'teclado', ticketId: active.id, ...lineFacts(line),
-          qty: -line.qty, amountCents: -lineAmountCents(line),
-        });
-      }
-      tx.delete(drafts).where(eq(drafts.id, active.id)).run();
-      const rest = this.#openTickets(tx);
-      if (rest.length > 0) this.#setActive(tx, ctx.at, rest[rest.length - 1]!.id);
-      else this.#ensureActive(tx, ctx.actor.id, ctx.at); // siempre queda uno abierto, vacío
+      this.deleteOpenIn(tx, ctx, active, 'teclado');
       return null;
     });
+  }
+
+  /**
+   * Elimina un ticket abierto (no cobrado), activo o no, con un evento `ticket_eliminado` por renglón (la pantalla de la
+   * C2 necesita cantidad e importe de cada uno). Si era el activo, pasa a ser activo el último que queda; si no queda
+   * ninguno, se abre uno vacío. Lo usan `deleteActive` y el comando `comanda.cancelar` del celular, dentro de SU transacción.
+   */
+  deleteOpenIn(tx: Tx, ctx: TicketCtx, ticket: OpenTicket, source: TicketSource): void {
+    for (const line of ticket.data.lines) {
+      this.#event(tx, ctx, {
+        type: 'ticket_eliminado', source, ticketId: ticket.id, ...lineFacts(line),
+        qty: -line.qty, amountCents: -lineAmountCents(line),
+      });
+    }
+    const wasActive = this.#activeId(tx) === ticket.id;
+    tx.delete(drafts).where(eq(drafts.id, ticket.id)).run();
+    if (!wasActive) return;
+    const rest = this.#openTickets(tx);
+    if (rest.length > 0) this.#setActive(tx, ctx.at, rest[rest.length - 1]!.id);
+    else this.#ensureActive(tx, ctx.actor.id, ctx.at); // siempre queda uno abierto, vacío
+  }
+
+  /**
+   * Una comanda del celular (E4): un ticket PENDIENTE nuevo con su propio id (el del comando), sin cambiar el activo.
+   * Todo o nada: si un producto no existe, está desactivado o es de otra unidad, o si no caben más tickets o renglones,
+   * lanza y la transacción de quien llama se deshace. Cada renglón deja su evento `agregado` con fuente `celular` y el
+   * operador del celular. Precios y existencias salen de la base, no del celular.
+   */
+  createComandaIn(
+    tx: Tx, ctx: TicketCtx,
+    input: { ticketId: string; lines: readonly { productId: string; qty?: number | undefined; grams?: number | undefined }[]; origin: TicketOrigin },
+  ): { number: number; lineCount: number } {
+    // Siempre hay un ticket activo (puede estar vacío): la comanda nunca lo reemplaza.
+    this.#ensureActive(tx, ctx.actor.id, ctx.at);
+    const open = this.#openTickets(tx);
+    if (open.length >= MAX_OPEN_TICKETS) {
+      throw new PosError('CONFLICTO', `La caja ya tiene ${MAX_OPEN_TICKETS} tickets abiertos. Cobra o elimina alguno.`);
+    }
+    if (open.some((t) => t.id === input.ticketId)) throw new PosError('CONFLICTO', 'Esa comanda ya existe.');
+
+    let ticket = this.#createRow(tx, ctx.actor.id, ctx.at, open, { id: input.ticketId, activate: false, origin: input.origin });
+    for (const line of input.lines) {
+      const product = tx.select().from(products).where(eq(products.id, line.productId)).get();
+      if (!product) throw new PosError('NO_ENCONTRADO', 'Un producto de la comanda ya no existe.');
+      if (!product.active) throw new PosError('CONFLICTO', `«${product.description}» está desactivado.`);
+      if (product.unit === 'granel' && line.grams === undefined) throw new PosError('VALIDACION', `«${product.description}» se vende por peso, no por piezas.`);
+      if (product.unit === 'pieza' && line.qty === undefined) throw new PosError('VALIDACION', `«${product.description}» se vende por pieza, no por peso.`);
+      const code = tx.select({ code: productBarcodes.code }).from(productBarcodes)
+        .where(eq(productBarcodes.productId, product.id)).orderBy(asc(productBarcodes.createdAt), asc(productBarcodes.code)).get()?.code ?? null;
+      this.#addProductTo(tx, ctx, ticket, product, code, 'celular', line);
+      ticket = this.openTicket(tx, input.ticketId)!;
+    }
+    return { number: ticket.data.number, lineCount: ticket.data.lines.length };
   }
 
   // ---------------------------------------------------------------- intención → transacción → evento
@@ -465,11 +508,17 @@ export class TicketService {
     return this.#createRow(tx, ctx.actor.id, ctx.at, this.#openTickets(tx));
   }
 
-  #createRow(tx: Tx, operatorId: string, at: string, open: readonly OpenTicket[]): OpenTicket {
-    const id = randomUUID();
-    const data: StoredTicket = { number: Math.max(0, ...open.map((t) => t.data.number)) + 1, createdAt: at, lines: [] };
+  #createRow(
+    tx: Tx, operatorId: string, at: string, open: readonly OpenTicket[],
+    opts: { id?: string; activate?: boolean; origin?: TicketOrigin } = {},
+  ): OpenTicket {
+    const id = opts.id ?? randomUUID();
+    const data: StoredTicket = {
+      number: Math.max(0, ...open.map((t) => t.data.number)) + 1, createdAt: at, lines: [],
+      ...(opts.origin ? { origin: opts.origin } : {}),
+    };
     tx.insert(drafts).values({ id, operatorId, data, updatedAt: at }).run();
-    this.#setActive(tx, at, id);
+    if (opts.activate !== false) this.#setActive(tx, at, id);
     return { id, data };
   }
 
@@ -504,9 +553,12 @@ export class TicketService {
       discountCents: l.discountCents,
       stockQty: l.productId ? (stock.get(l.productId) ?? null) : null,
     }));
-    const view: TicketView = { id: active.id, number: active.data.number, lines, totalCents: ticketTotal(active.data.lines) };
+    const view: TicketView = {
+      id: active.id, number: active.data.number, lines, totalCents: ticketTotal(active.data.lines), note: active.data.origin?.note ?? null,
+    };
     const tickets: TicketSummary[] = open.map((t) => ({
       id: t.id, number: t.data.number, lineCount: t.data.lines.length, totalCents: ticketTotal(t.data.lines),
+      fromMobile: t.data.origin?.operatorName ?? null,
     }));
     return { tickets, active: view, lastLineId };
   }

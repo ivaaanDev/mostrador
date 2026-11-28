@@ -262,7 +262,7 @@ export interface ImportResult {
 // ---------------------------------------------------------------- ticket
 
 /** De dónde salió el renglón. Va en la bitácora del ticket. */
-export const TICKET_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado'] as const;
+export const TICKET_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado', 'celular'] as const;
 export type TicketSource = (typeof TICKET_SOURCES)[number];
 
 /** Lo que se guarda de cada renglón en `drafts.data`. Los precios van congelados desde que se agrega. */
@@ -280,12 +280,22 @@ export const StoredLine = z.object({
   discountCents: z.number().int().min(0),
 });
 
+/** Una comanda que llegó del celular (E4). Su `id` de ticket es el del comando. Los tickets de la caja no la traen. */
+export const TicketOrigin = z.object({
+  commandId: z.string(),
+  operatorId: z.string(),
+  operatorName: z.string().max(40),
+  note: z.string().max(120).nullable(),
+});
+export type TicketOrigin = z.infer<typeof TicketOrigin>;
+
 /** Un ticket abierto (una fila de `drafts`; su `id` es el de la fila). */
 export const StoredTicket = z.object({
   /** Número para mostrar («Ticket 2»). */
   number: z.number().int().positive(),
   createdAt: z.string(),
   lines: z.array(StoredLine).max(500),
+  origin: TicketOrigin.optional(),
 });
 export type StoredTicket = z.infer<typeof StoredTicket>;
 
@@ -314,6 +324,8 @@ export interface TicketView {
   readonly number: number;
   readonly lines: readonly TicketLine[];
   readonly totalCents: number;
+  /** Nota de la comanda del celular; null en un ticket de la caja. */
+  readonly note: string | null;
 }
 
 export interface TicketSummary {
@@ -321,6 +333,8 @@ export interface TicketSummary {
   readonly number: number;
   readonly lineCount: number;
   readonly totalCents: number;
+  /** Nombre de quien mandó la comanda desde el celular; null si el ticket es de la caja. */
+  readonly fromMobile: string | null;
 }
 
 export interface TicketState {
@@ -699,6 +713,8 @@ export interface EventPayloads {
   'ticket.changed': TicketState;
   /** Teclas que main no deja pasar a Chromium ni al menú de Windows y reenvía a la ventana. */
   'shortcut': { key: 'F5' | 'F10' };
+  /** Un aviso corto (por ejemplo, una comanda del celular). La ventana lo muestra sin robar el foco. */
+  'commands.notice': { message: string };
 }
 
 export type EventPayload<E extends EventName> = EventPayloads[E];

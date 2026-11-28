@@ -8,7 +8,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { CASH_MOVEMENT_TYPES, REFUND_KINDS, type CashCutSnapshot } from '@pos/core';
-import type { StoredTicket } from '@pos/contracts';
+import type { CommandResult, StoredTicket } from '@pos/contracts';
 
 /** Configuración de la tienda y de esta PC (clave → valor). */
 export const settings = sqliteTable('settings', {
@@ -217,7 +217,7 @@ export const stockMovements = sqliteTable(
 );
 
 export const TICKET_EVENT_TYPES = ['agregado', 'cantidad', 'mayoreo', 'borrado', 'ticket_eliminado', 'no_encontrado', 'cobrado'] as const;
-export const TICKET_EVENT_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado'] as const;
+export const TICKET_EVENT_SOURCES = ['escaner', 'busqueda', 'comun', 'teclado', 'celular'] as const;
 
 /**
  * Bitácora del ticket: todo lo que se escaneó o agregó, aunque después se borre. Solo se agrega: dos triggers
@@ -395,4 +395,23 @@ export const mobileUserSync = sqliteTable('mobile_user_sync', {
   attempts: integer().notNull().default(0),
   lastError: text(),
   updatedAt: text().notNull(),
+});
+
+/**
+ * Comandos del celular que la caja ya resolvió (E4, ADR-016). El `id` es el del comando en la nube y es la llave de
+ * idempotencia: si está aquí, no se aplica otra vez. Se escribe en la MISMA transacción que el cambio. `reported_at`
+ * queda nulo hasta que la nube confirma `status` y `result`; mientras tanto se reintenta sin volver a aplicar.
+ * `result` solo lleva el mensaje en español para el celular: nunca datos de la venta.
+ */
+export const appliedCommands = sqliteTable('applied_commands', {
+  id: text().primaryKey(),
+  kind: text().notNull(),
+  /** Quien lo mandó (`store_users.id`, que es el `operators.id` de la caja). Sin llave foránea: puede no existir. */
+  operatorId: text().notNull(),
+  status: text({ enum: ['aplicado', 'rechazado'] }).notNull(),
+  result: text({ mode: 'json' }).$type<CommandResult>().notNull(),
+  appliedAt: text().notNull(),
+  reportedAt: text(),
+  reportAttempts: integer().notNull().default(0),
+  reportError: text(),
 });

@@ -3,10 +3,11 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CurrentOperator, SaleResult, TicketState } from '@pos/contracts';
 import { openDatabase } from '../db';
-import { cashSessions, drafts, outbox, products, saleLines, sales, stockMovements, ticketEvents } from '../db/schema';
+import { appliedCommands, cashSessions, drafts, outbox, products, saleLines, sales, stockMovements, ticketEvents } from '../db/schema';
 import type { Printer, SaleReceipt } from '../devices/printer';
 import { NullPrinter } from '../devices/printer';
 import { CashService } from './cash';
+import { CASH_CLOSED, CASH_CLOSED_FROM_MOBILE } from './command-state';
 import { PRINTER_NOT_CONFIGURED, SalesService, type ChargeInput } from './sales';
 import { TicketService } from './ticket';
 import { MIGRATIONS, migrationsUpTo, openTestDb, removeDir, seedOperator, seedProduct, type TestDb } from './test-db';
@@ -388,6 +389,39 @@ describe('permisos y caja', () => {
     expect(allSales()).toHaveLength(0);
     expect(stockOf(p.id)).toBe(5);
     expect(t.db.select().from(drafts).all()).toHaveLength(1);
+  });
+
+  it('con la caja cerrada en la caja: «La caja está cerrada…» y el ticket queda idéntico', async () => {
+    seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850, stockQty: 5 });
+    scan('7501', 2);
+    const ticketId = tickets.get().active.id;
+    t.db.update(cashSessions).set({ closedAt: '2026-11-24T19:00:00.000Z' }).run();
+    const draftBefore = JSON.stringify(t.db.select().from(drafts).all());
+    const eventsBefore = JSON.stringify(t.db.select().from(ticketEvents).all());
+    await rejects(charge({ paidCents: 5000 }, ticketId), 'CONFLICTO', /^La caja está cerrada\. Abre la caja y vuelve a cobrar este ticket\.$/);
+    await expect(charge({ paidCents: 5000 }, ticketId)).rejects.toMatchObject({ message: CASH_CLOSED });
+    expect(JSON.stringify(t.db.select().from(drafts).all())).toBe(draftBefore);
+    expect(JSON.stringify(t.db.select().from(ticketEvents).all())).toBe(eventsBefore);
+    expect(allSales()).toHaveLength(0);
+  });
+
+  it('con la caja cerrada por un comando del celular: «La caja se cerró desde el celular…» y el ticket queda idéntico', async () => {
+    seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850, stockQty: 5 });
+    scan('7501', 2);
+    const ticketId = tickets.get().active.id;
+    const closedAt = '2026-11-24T19:00:00.000Z';
+    t.db.update(cashSessions).set({ closedAt }).run();
+    // Un cierre del celular de OTRA hora no cuenta: solo el que cerró ESTA caja.
+    t.db.insert(appliedCommands).values({ id: crypto.randomUUID(), kind: 'caja.cerrar', operatorId: admin.id, status: 'aplicado', result: { message: 'x' }, appliedAt: '2026-11-20T10:00:00.000Z' }).run();
+    await rejects(charge({ paidCents: 5000 }, ticketId), 'CONFLICTO', /^La caja está cerrada\./);
+    t.db.insert(appliedCommands).values({ id: crypto.randomUUID(), kind: 'caja.cerrar', operatorId: admin.id, status: 'aplicado', result: { message: 'x' }, appliedAt: closedAt }).run();
+    const draftBefore = JSON.stringify(t.db.select().from(drafts).all());
+    const eventsBefore = JSON.stringify(t.db.select().from(ticketEvents).all());
+    await rejects(charge({ paidCents: 5000 }, ticketId), 'CONFLICTO', /^La caja se cerró desde el celular\. Abre la caja y vuelve a cobrar este ticket\.$/);
+    await expect(charge({ paidCents: 5000 }, ticketId)).rejects.toMatchObject({ message: CASH_CLOSED_FROM_MOBILE });
+    expect(JSON.stringify(t.db.select().from(drafts).all())).toBe(draftBefore);
+    expect(JSON.stringify(t.db.select().from(ticketEvents).all())).toBe(eventsBefore);
+    expect(allSales()).toHaveLength(0);
   });
 });
 

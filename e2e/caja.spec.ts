@@ -1291,3 +1291,43 @@ test('nube: en la versión de pruebas la barra dice «sin nube», sigue vendiend
   await typePassword(ADMIN_PASSWORD);
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
 });
+
+test('cobrar con la caja cerrada por otro lado: el diálogo explica por qué, el ticket queda intacto y al cerrarlo pide el efectivo inicial', async () => {
+  const ticketLines = async () => JSON.stringify(((await invoke('ticket.get')) as { data: { active: { lines: unknown } } }).data.active.lines);
+
+  await page.getByRole('button', { name: /^Venta/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await page.getByLabel(BUSCAR).focus();
+  await scanWhole(PAPITAS);
+  await expect.poll(async () => (await ticketLines()).includes(PAPITAS)).toBe(true);
+  const before = await ticketLines();
+
+  await page.keyboard.press('F12');
+  await expect(cobroDialog()).toBeVisible();
+
+  // La caja se cierra con el diálogo abierto (en la vida real: un comando del celular). La pantalla NO cambia de golpe.
+  expect(await invoke('cash.close', { countedCents: 0, print: false })).toMatchObject({ ok: true });
+  await expect(cobroDialog()).toBeVisible();
+
+  await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
+  await page.keyboard.press('F2');
+  await expect(cobroDialog().getByRole('alert')).toContainText('La caja está cerrada. Abre la caja y vuelve a cobrar este ticket.');
+  await expect(cobroDialog()).toBeVisible();
+  expect(await ticketLines()).toBe(before);
+
+  // Al cerrar el diálogo, ahora sí se pide el efectivo inicial.
+  await page.keyboard.press('Escape');
+  await expect(cobroDialog()).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+
+  // El ticket sigue donde estaba y se puede cobrar en la caja nueva.
+  await page.getByLabel('Efectivo inicial').fill('100');
+  await page.getByRole('button', { name: 'Abrir caja' }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  expect(await ticketLines()).toBe(before);
+  await page.keyboard.press('F12');
+  await cobroDialog().getByRole('button', { name: 'Exacto' }).click();
+  await page.keyboard.press('F2');
+  await expect(cobroDialog()).toHaveCount(0);
+  await expect(cambioVenta()).toContainText('cobrada');
+});

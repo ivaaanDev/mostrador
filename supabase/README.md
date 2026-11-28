@@ -62,7 +62,7 @@ systemctl --user enable --now podman.socket
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 
 supabase stop
-supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,mailpit
+supabase start -x studio,imgproxy,storage-api,logflare,vector,supavisor,mailpit
 supabase db reset                                  # el volumen viejo no trae las migraciones nuevas
 supabase functions serve > /tmp/functions.log 2>&1 &
 eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SERVICE_ROLE_KEY)=')"
@@ -82,6 +82,7 @@ SUPABASE_IT_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY SUPABASE_IT_FUNCTIONS_LOG=/tmp/fu
 - `20261127000001_latido` (E2): `device_heartbeat(p_device)`, la hora del servidor en `devices.last_seen_at` cada 60 s y `revoked_at` de vuelta; solo la cuenta dueña de la tienda del equipo.
 - `20261127000002_sync_permisos` (E2): permisos que faltaban para el upsert real (`store_users` y `sale_lines`).
 - `20261128000001_codigo_tienda` (E3): `stores.code` (6 caracteres sin ambiguos, único, congelado) y `revoke_mobile_sessions()` (solo `service_role`).
+- `20261129000001_comandos` (E4): `command_kinds`, `store_commands`, la RPC `submit_command` (el único camino del celular; máximo 30 pendientes por usuario), su RLS y su trigger de estado, la fuente `celular` en `ticket_events` y la tabla en la publicación de Realtime. Ver ADR-016.
 
 Quién escribe y quién lee:
 
@@ -122,13 +123,13 @@ systemctl --user enable --now podman.socket
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 
 supabase stop                        # si antes corriste `db start`, para que levante también Auth y la API
-supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,mailpit
+supabase start -x studio,imgproxy,storage-api,logflare,vector,supavisor,mailpit
 eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
 SUPABASE_IT_URL=$API_URL SUPABASE_IT_PUBLISHABLE_KEY=$PUBLISHABLE_KEY npm run test:cloud -w @pos/desktop
 supabase stop
 ```
 
-Ojo: `npm run test:cloud` corre también la prueba de `sync-user` (E3). Sin `functions serve` esa se queda sin función que llamar y falla: para solo la sincronización, usa `vitest run src/main/services/sync.integration.test.ts`, o sirve la función como en la sección de arriba.
+Ojo: `npm run test:cloud` corre también la prueba de `sync-user` (E3) y la de los comandos del celular (E4), que además necesita **Realtime activo** (por eso ya no se excluye en el `supabase start`). Sin `functions serve` esa se queda sin función que llamar y falla: para solo la sincronización, usa `vitest run src/main/services/sync.integration.test.ts`, o sirve la función como en la sección de arriba.
 
 No uses estas variables con un proyecto remoto: la prueba crea cuentas y tiendas.
 
