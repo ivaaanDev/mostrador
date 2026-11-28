@@ -8,7 +8,7 @@ import { PosError } from '../errors';
 import { buildHandlers } from '../handlers';
 import type { Logger } from '../log';
 import type { AppServices } from './index';
-import { CloudService, type CloudApi, type CloudSession, type Vault } from './cloud';
+import { CloudService, mobileUrl, type CloudApi, type CloudSession, type Vault } from './cloud';
 import { createSettings, type Settings } from './settings';
 import { openTestDb, type TestDb } from './test-db';
 
@@ -26,7 +26,7 @@ const fakeVault = (available = true): Vault => ({
 
 interface FakeOptions {
   mobile?: boolean;
-  owned?: { id: string; name: string } | null;
+  owned?: { id: string; name: string; code?: string } | null;
   revoked?: boolean;
   signInError?: Error;
   delayMs?: number;
@@ -85,7 +85,7 @@ describe('conectar', () => {
     const cloud = service(api);
     const status = await cloud.connect(`  ${EMAIL} `, PASSWORD);
 
-    expect(status).toEqual({ configured: true, connected: true, storeName: CLOUD_STORE.name, email: EMAIL });
+    expect(status).toEqual({ configured: true, connected: true, storeName: CLOUD_STORE.name, email: EMAIL, storeCode: null, mobileUrl: null });
     expect(JSON.stringify(status)).not.toContain(TOKEN);
     expect(calls.signIn).toHaveBeenCalledWith(EMAIL, PASSWORD);
     expect(settings.get('mode')).toBe('nube');
@@ -134,7 +134,7 @@ describe('conectar', () => {
   it('sin la nube configurada en el build, avisa y no hace nada', async () => {
     const cloud = service(null);
     await expect(cloud.connect(EMAIL, PASSWORD)).rejects.toMatchObject({ code: 'VALIDACION', message: 'Esta versión no tiene la nube configurada.' });
-    expect(cloud.status()).toEqual({ configured: false, connected: false, storeName: null, email: null });
+    expect(cloud.status()).toEqual({ configured: false, connected: false, storeName: null, email: null, storeCode: null, mobileUrl: null });
     expect(settings.get('cloud_session')).toBeNull();
   });
 
@@ -198,7 +198,7 @@ describe('desconectar y estado', () => {
     await cloud.connect(EMAIL, PASSWORD);
 
     const status = cloud.disconnect();
-    expect(status).toEqual({ configured: true, connected: false, storeName: null, email: null });
+    expect(status).toEqual({ configured: true, connected: false, storeName: null, email: null, storeCode: null, mobileUrl: null });
     expect(settings.get('cloud_session')).toBeNull();
     expect(settings.get('mode')).toBe('local');
     expect(cloud.session()).toBeNull();
@@ -331,11 +331,59 @@ describe('permisos de los canales', () => {
     }
   });
 
-  it.each(['cloud.status', 'cloud.connect', 'cloud.disconnect'] as const)('%s exige admin.configuracion', (channel) => {
+  it.each(['cloud.status', 'cloud.connect', 'cloud.disconnect', 'cloud.mobilePending'] as const)('%s exige admin.configuracion', (channel) => {
     const spec = handlers[channel];
     expect(spec.permission).toBe('admin.configuracion');
     expect(checkAccess(spec, cashier)).toMatchObject({ ok: false, code: 'SIN_PERMISO' });
     expect(checkAccess(spec, null)).toMatchObject({ ok: false, code: 'SIN_SESION' });
     expect(checkAccess(spec, admin)).toMatchObject({ ok: true });
+  });
+});
+
+describe('código de tienda y QR del celular (E3)', () => {
+  const withMonitor = (api: CloudApi, monitorUrl: string | null) =>
+    new CloudService({ settings, audit: t.audit, api, vault: fakeVault(), log, currentOperatorId: () => null, deviceName: () => 'Caja test', monitorUrl });
+
+  it('guarda el código de la tienda al conectar y lo muestra con la dirección del celular', async () => {
+    const { api } = fakeApi({ owned: { ...CLOUD_STORE, code: 'K7M4QX' } });
+    const cloud = withMonitor(api, 'https://celular.ejemplo.mx/app');
+    const status = await cloud.connect(EMAIL, PASSWORD);
+    expect(status.storeCode).toBe('K7M4QX');
+    expect(status.mobileUrl).toBe('https://celular.ejemplo.mx/app?tienda=K7M4QX');
+    expect(cloud.session()?.storeCode).toBe('K7M4QX');
+    // Ni el token ni secretos van en la dirección del QR.
+    expect(status.mobileUrl).not.toContain(TOKEN);
+  });
+
+  it('sin MAIN_VITE_MONITOR_URL no hay dirección, pero el código sí se ve', async () => {
+    const { api } = fakeApi({ owned: { ...CLOUD_STORE, code: 'K7M4QX' } });
+    const status = await withMonitor(api, null).connect(EMAIL, PASSWORD);
+    expect(status).toMatchObject({ storeCode: 'K7M4QX', mobileUrl: null });
+  });
+
+  it('una sesión guardada antes de la E3 (sin código) sigue leyéndose y acepta el código después', async () => {
+    const vault = fakeVault();
+    settings.set('cloud_session', vault.encrypt(JSON.stringify({
+      storeId: CLOUD_STORE.id, storeName: CLOUD_STORE.name, email: EMAIL, userId: 'u1', refreshToken: TOKEN,
+    })));
+    const cloud = withMonitor(fakeApi().api, 'https://celular.ejemplo.mx');
+    expect(cloud.status()).toMatchObject({ connected: true, storeCode: null, mobileUrl: null });
+    expect(cloud.saveStoreCode('K7M4QX')).toBe(true);
+    expect(cloud.status()).toMatchObject({ storeCode: 'K7M4QX', mobileUrl: 'https://celular.ejemplo.mx/?tienda=K7M4QX' });
+    expect(cloud.session()?.refreshToken).toBe(TOKEN); // el resto de la sesión no cambia
+    expect(settings.get('cloud_session')).not.toContain('K7M4QX'); // sigue cifrada
+  });
+
+  it('saveStoreCode sin sesión no hace nada', () => {
+    expect(service(null).saveStoreCode('K7M4QX')).toBe(false);
+  });
+
+  it('mobileUrl solo acepta http(s), conserva lo que ya trae la dirección y rechaza basura', () => {
+    expect(mobileUrl('https://a.mx/m?x=1', 'K7M4QX')).toBe('https://a.mx/m?x=1&tienda=K7M4QX');
+    expect(mobileUrl('https://a.mx/m?tienda=VIEJO', 'K7M4QX')).toBe('https://a.mx/m?tienda=K7M4QX');
+    expect(mobileUrl('javascript:alert(1)', 'K7M4QX')).toBeNull();
+    expect(mobileUrl('no es una url', 'K7M4QX')).toBeNull();
+    expect(mobileUrl('', 'K7M4QX')).toBeNull();
+    expect(mobileUrl(null, 'K7M4QX')).toBeNull();
   });
 });

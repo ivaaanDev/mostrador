@@ -72,6 +72,8 @@ export interface SyncDeps {
   readonly log: Logger;
   readonly emit: (status: SyncStatus) => void;
   readonly currentOperatorId: () => string | null;
+  /** Tras cada pasada sin fallas de red (E3: reintentar los cambios pendientes de los usuarios del celular). Nunca lanza. */
+  readonly afterPass?: () => Promise<void>;
   readonly batchSize?: number;
   readonly flushEveryMs?: number;
   readonly heartbeatEveryMs?: number;
@@ -215,6 +217,8 @@ export class SyncService {
         this.#emit();
         await this.#pass(gen);
       } while (this.#again && gen === this.#gen && this.#now() >= this.#nextAllowedAt);
+      // Con `outbox` ya vaciado (así las filas de store_users ya llegaron) y con internet, se atiende lo pendiente del celular.
+      if (gen === this.#gen && this.#active && this.#failures === 0 && this.deps.afterPass) await this.deps.afterPass();
     } catch (err) {
       // Un error inesperado (un bug) no debe tumbar nada: se deja constancia sin datos y la cola queda intacta.
       this.deps.log.error('[nube] error inesperado al enviar', err instanceof Error ? err.name : 'error');
@@ -296,6 +300,32 @@ export class SyncService {
   }
 
   // ------------------------------------------------------------------ token
+
+  /**
+   * Corre `fn` con un access token vigente. Es la ÚNICA vía para que otro servicio hable con la nube: el refresh token
+   * rota en cada uso y solo este servicio lo renueva (y guarda el nuevo, cifrado, antes de usarlo). Si `fn` recibe un 401
+   * (`TransportError` de tipo `auth`), renueva una vez y reintenta. Sin sesión o con «Reconecta la nube», lanza `sesion`.
+   */
+  async withAccessToken<T>(fn: (accessToken: string) => Promise<T>): Promise<T> {
+    if (!this.deps.transport || this.deps.cloud.session() === null) throw new TransportError('sesion', 'SIN_NUBE', 'sin nube');
+    if (this.#needsReconnect) throw new TransportError('sesion', 'RECONECTAR', 'hay que reconectar');
+    const gen = this.#gen;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const token = await this.#accessToken(gen);
+        if (gen !== this.#gen) throw new TransportError('red', null, 'cancelado');
+        return await fn(token);
+      } catch (e) {
+        const err = toTransportError(e);
+        if (gen !== this.#gen) throw err;
+        if (err.kind === 'auth' && attempt === 0) { this.#access = null; continue; }
+        if (err.kind === 'auth') { this.#reconnect(); throw new TransportError('sesion', err.code, err.message); }
+        if (err.kind === 'sesion') this.#reconnect();
+        throw err;
+      }
+    }
+    throw new TransportError('red', null, 'sin respuesta');
+  }
 
   /** Access token vigente. Renueva (una a la vez) si falta o está por vencer. */
   async #accessToken(gen: number): Promise<string> {

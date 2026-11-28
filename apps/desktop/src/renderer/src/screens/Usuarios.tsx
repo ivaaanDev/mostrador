@@ -47,7 +47,9 @@ export function Usuarios({ operator }: { operator: CurrentOperator }) {
               {!u.active ? <span className="badge" data-tone="warn">Desactivado</span> : null}
               {u.lockedUntil ? <span className="badge" data-tone="error">Bloqueado hasta las {timeLabel(u.lockedUntil)}</span> : null}
               {u.mustChangePassword ? <span className="badge">Contraseña temporal</span> : null}
-              {u.mobileAccess ? <span className="badge">Celular</span> : null}
+              {u.mobileAccess && u.mobileLinked ? <span className="badge">Celular</span> : null}
+              {u.mobileAccess && !u.mobileLinked ? <span className="badge" data-tone="warn">Falta la contraseña del celular</span> : null}
+              {u.mobilePending ? <span className="badge" data-tone="warn">Pendiente de enviar al celular</span> : null}
             </div>
             <div className="actions">
               <Button onPress={() => setEditing({ kind: 'editar', user: u })}>Editar</Button>
@@ -110,7 +112,9 @@ function UserDialog({ editing, isSelf, onClose, onSaved }: {
   const [name, setName] = useState(user?.name ?? '');
   const [role, setRole] = useState<'admin' | 'cajero'>(user?.role ?? 'cajero');
   const [password, setPassword] = useState('');
+  const toast = useToast();
   const [mobile, setMobile] = useState(user?.mobileAccess ?? false);
+  const [mobilePassword, setMobilePassword] = useState('');
   const [granted, setGranted] = useState<ReadonlySet<Permission>>(
     new Set(user ? (user.permissions as Permission[]) : defaultCashierPermissions()),
   );
@@ -130,10 +134,30 @@ function UserDialog({ editing, isSelf, onClose, onSaved }: {
     setError(null);
     try {
       const permissions = role === 'cajero' ? [...granted] : [];
+      let id: string;
       if (user) {
-        await call('users.update', { id: user.id, name, ...(isSelf ? {} : { role }), permissions, mobileAccess: mobile });
+        await call('users.update', { id: user.id, name, ...(isSelf ? {} : { role }), permissions });
+        id = user.id;
       } else {
-        await call('users.create', { name, role, password, permissions, mobileAccess: mobile });
+        id = (await call('users.create', { name, role, password, permissions })).id;
+      }
+      // El acceso desde el celular es aparte: pide contraseña y nube. Si falla, lo demás ya quedó guardado.
+      const grantMobile = mobile && (user === null || !user.mobileAccess);
+      const revokeMobile = !mobile && user?.mobileAccess === true;
+      if (grantMobile || revokeMobile) {
+        try {
+          await call('users.setMobileAccess', grantMobile ? { id, enabled: true, password: user ? mobilePassword : password } : { id, enabled: false });
+        } catch (err) {
+          if (user === null) {
+            // El usuario ya se creó: se cierra el diálogo y se avisa qué falta.
+            toast.show(`Se creó a ${name.trim()}, pero no se pudo dar acceso desde el celular: ${errorMessage(err)}`, 'error');
+            onSaved();
+            return;
+          }
+          setError(`Se guardaron los cambios, pero no el acceso desde el celular: ${errorMessage(err)}`);
+          setBusy(false);
+          return;
+        }
       }
       onSaved();
     } catch (err) {
@@ -158,8 +182,10 @@ function UserDialog({ editing, isSelf, onClose, onSaved }: {
         <TextField label="Nombre" value={name} onChange={setName} autoFocus />
         {user ? null : (
           <TextField
-            label="Contraseña temporal"
-            description="De 6 a 64 caracteres. La persona la cambia al entrar."
+            label={mobile ? 'Contraseña' : 'Contraseña temporal'}
+            description={mobile
+              ? 'De 8 a 64 caracteres. Sirve en la caja y en el celular. Para cambiarla después hace falta internet.'
+              : 'De 6 a 64 caracteres. La persona la cambia al entrar.'}
             type="password"
             value={password}
             onChange={setPassword}
@@ -197,6 +223,18 @@ function UserDialog({ editing, isSelf, onClose, onSaved }: {
           <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />
           <span>Acceso desde el celular</span>
         </label>
+        {mobile && user && !user.mobileAccess ? (
+          <TextField
+            label="Contraseña para el celular"
+            description="De 8 a 64 caracteres. Será también su contraseña de la caja. Hace falta internet."
+            type="password"
+            value={mobilePassword}
+            onChange={setMobilePassword}
+          />
+        ) : null}
+        {!mobile && user?.mobileAccess ? (
+          <p className="muted small">Dejará de entrar desde el celular. Si no hay internet, se aplica en cuanto vuelva.</p>
+        ) : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}
       </form>
     </AppDialog>
@@ -241,7 +279,9 @@ function PasswordDialog({ user, isSelf, onClose, onSaved }: {
       <form id="password-form" className="user-form" onSubmit={(e) => { void submit(e); }} noValidate>
         <TextField
           label="Contraseña nueva"
-          description={isSelf ? 'De 6 a 64 caracteres.' : 'De 6 a 64 caracteres. Será temporal: la persona la cambia al entrar.'}
+          description={user.mobileAccess
+            ? 'De 8 a 64 caracteres. Se cambia en la caja y en el celular, y hace falta internet.'
+            : isSelf ? 'De 6 a 64 caracteres.' : 'De 6 a 64 caracteres. Será temporal: la persona la cambia al entrar.'}
           type="password"
           value={password}
           onChange={setPassword}

@@ -8,19 +8,30 @@
 
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
-import { defaultCashierPermissions, sanitizeCashierPermissions } from '@pos/core';
+import { defaultCashierPermissions, findMobileUsernameClash, sanitizeCashierPermissions } from '@pos/core';
 import type { CurrentOperator, UserSummary } from '@pos/contracts';
 import type { Db } from '../db';
 import { operators, outbox } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
 import { toCurrentOperator, type Clock, type OperatorRow } from './auth';
+import { getMobileState, isMobileLinked, markMobilePending } from './mobile-state';
 import { hashPassword } from './password';
 
 /** Lo que `UsersService` necesita de la sesión. Es `AuthService`, pero así las pruebas pueden suplantarlo. */
 export interface SessionView {
   current(): CurrentOperator | null;
   refresh(): void;
+}
+
+/** Lo que `UsersService` necesita de los usuarios del celular (E3). Lo implementa `MobileUsersService`. */
+export interface MobileBridge {
+  activate(actorId: string, id: string, password: string): Promise<OperatorRow>;
+  revoke(actorId: string, id: string): OperatorRow;
+  /** Antes de guardar una contraseña nueva. No hace nada si el usuario no tiene acceso desde el celular. */
+  beforePasswordChange(id: string, password: string): Promise<void>;
+  /** Intenta conciliar lo pendiente ya. Nunca lanza. */
+  kick(): void;
 }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -55,6 +66,7 @@ export class UsersService {
     private readonly audit: Audit,
     private readonly session: SessionView,
     private readonly now: Clock = Date.now,
+    private readonly mobile?: MobileBridge,
   ) {}
 
   list(): UserSummary[] {
@@ -66,7 +78,6 @@ export class UsersService {
     role: 'admin' | 'cajero';
     password: string;
     permissions?: readonly string[] | undefined;
-    mobileAccess?: boolean | undefined;
   }): Promise<UserSummary> {
     const actor = this.#actor();
     const passwordHash = await hashPassword(input.password); // asíncrono: fuera de la transacción
@@ -83,7 +94,8 @@ export class UsersService {
         permissions: input.role === 'admin' ? [] : sanitizeCashierPermissions(input.permissions ?? defaultCashierPermissions()),
         // La contraseña la puso el admin: quien entra elige la suya.
         mustChangePassword: true,
-        mobileAccess: input.mobileAccess ?? false,
+        // El acceso desde el celular se da después, con `setMobileAccess` (pide contraseña y nube).
+        mobileAccess: false,
         createdAt: at,
         updatedAt: at,
       }).returning().get();
@@ -103,7 +115,6 @@ export class UsersService {
     name?: string | undefined;
     role?: 'admin' | 'cajero' | undefined;
     permissions?: readonly string[] | undefined;
-    mobileAccess?: boolean | undefined;
   }): UserSummary {
     const actor = this.#actor();
 
@@ -115,19 +126,31 @@ export class UsersService {
         if (current.role === 'admin' && current.active) this.#assertOtherAdmin(tx, current.id);
       }
       const name = input.name?.trim() ?? current.name;
+      const renamed = name !== current.name;
       if (!sameName(name, current.name)) this.#assertNameFree(tx, name, current.id);
+      const hasMirror = current.mobileAccess || isMobileLinked(tx, current.id);
+      // El correo del celular sale del nombre: dos nombres no pueden dar el mismo usuario de entrada.
+      if (renamed && hasMirror && findMobileUsernameClash(
+        tx.select({ id: operators.id, name: operators.name, mobileAccess: operators.mobileAccess }).from(operators).all().filter((o) => o.mobileAccess),
+        name, current.id,
+      )) {
+        throw new PosError('CONFLICTO', 'Otro usuario con acceso desde el celular da el mismo nombre de entrada. Cambia el nombre.');
+      }
 
       const permissions = role === 'admin'
         ? []
         : sanitizeCashierPermissions(input.permissions ?? (current.role === 'admin' ? defaultCashierPermissions() : current.permissions));
       const updated = tx.update(operators)
-        .set({ name, role, permissions, mobileAccess: input.mobileAccess ?? current.mobileAccess, updatedAt: new Date(this.now()).toISOString() })
+        .set({ name, role, permissions, updatedAt: new Date(this.now()).toISOString() })
         .where(eq(operators.id, current.id))
         .returning()
         .get();
       queueOperator(tx, updated);
+      // Cambió el nombre: el correo del espejo cambia en cuanto haya internet.
+      if (renamed) markMobilePending(tx, current.id, updated.updatedAt);
       return { before: current, after: updated };
     });
+    if (after.name !== before.name) this.mobile?.kick();
 
     this.audit({
       action: 'usuario.editado', operatorId: actor.id, entity: 'operators', entityId: after.id,
@@ -142,12 +165,16 @@ export class UsersService {
 
   async setPassword(id: string, password: string): Promise<UserSummary> {
     const actor = this.#actor();
+    const target = this.#find(this.db, id);
+    // Con acceso desde el celular: 8 caracteres y primero el espejo (pide internet). Si falla, la caja no cambia.
+    if (target.mobileAccess) await this.mobile?.beforePasswordChange(id, password);
     const passwordHash = await hashPassword(password);
     const row = this.db.transaction((tx) => {
       this.#find(tx, id);
       return tx.update(operators)
         // A otro usuario se le pone una contraseña temporal: la cambia al entrar. A uno mismo, no.
-        .set({ passwordHash, mustChangePassword: id !== actor.id, updatedAt: new Date(this.now()).toISOString() })
+        // Un usuario del celular no se obliga a cambiarla: cambiarla pide internet y no debe quedarse sin vender.
+        .set({ passwordHash, mustChangePassword: id !== actor.id && !target.mobileAccess, updatedAt: new Date(this.now()).toISOString() })
         .where(eq(operators.id, id))
         .returning()
         .get();
@@ -171,13 +198,29 @@ export class UsersService {
         .returning()
         .get();
       queueOperator(tx, updated);
+      // Desactivar banea su espejo del celular y activar lo desbanea: en cuanto haya internet.
+      if (active !== current.active) markMobilePending(tx, id, updated.updatedAt);
       return updated;
     });
+    this.mobile?.kick();
     this.audit({
       action: active ? 'usuario.activado' : 'usuario.desactivado', operatorId: actor.id, entity: 'operators', entityId: id,
       data: { nombre: row.name },
     });
     return this.#summary(row);
+  }
+
+  /** Con `enabled`, `password` es obligatoria: se pone en la caja y en el celular a la vez (pide internet). */
+  async setMobileAccess(id: string, enabled: boolean, password?: string): Promise<UserSummary> {
+    const actor = this.#actor();
+    if (!this.mobile) throw new PosError('VALIDACION', 'El acceso desde el celular no está disponible en esta versión.');
+    if (enabled) {
+      if (password === undefined) throw new PosError('VALIDACION', 'Escribe la contraseña que usará en el celular.');
+      const row = await this.mobile.activate(actor.id, id, password);
+      if (id === actor.id) this.session.refresh();
+      return this.#summary(row);
+    }
+    return this.#summary(this.mobile.revoke(actor.id, id));
   }
 
   unlock(id: string): UserSummary {
@@ -196,7 +239,7 @@ export class UsersService {
     return operator;
   }
 
-  #find(tx: Tx, id: string): OperatorRow {
+  #find(tx: Tx | Db, id: string): OperatorRow {
     const row = tx.select().from(operators).where(eq(operators.id, id)).get();
     if (!row) throw new PosError('NO_ENCONTRADO', 'Ese usuario no existe.');
     return row;
@@ -218,6 +261,7 @@ export class UsersService {
   #summary(row: OperatorRow): UserSummary {
     const operator = toCurrentOperator(row);
     const locked = row.lockedUntil !== null && Date.parse(row.lockedUntil) > this.now();
+    const mobile = getMobileState(this.db, row.id);
     return {
       id: row.id,
       name: row.name,
@@ -225,6 +269,8 @@ export class UsersService {
       permissions: operator.permissions,
       active: row.active,
       mobileAccess: row.mobileAccess,
+      mobileLinked: mobile?.linkedAt != null,
+      mobilePending: mobile?.pending ?? false,
       mustChangePassword: row.mustChangePassword,
       lockedUntil: locked ? row.lockedUntil : null,
     };

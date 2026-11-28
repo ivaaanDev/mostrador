@@ -5,6 +5,8 @@
 interface ImportMetaEnv {
   readonly MAIN_VITE_SUPABASE_URL?: string;
   readonly MAIN_VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  /** Dirección del celular (la PWA). Opcional: sin ella no hay QR, solo el código de tienda. */
+  readonly MAIN_VITE_MONITOR_URL?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

@@ -6,6 +6,8 @@ import type { CloudApi, Vault } from './services/cloud';
 import { createSupabaseApi } from './services/cloud-supabase';
 import type { SyncTransport } from './services/sync';
 import { createSupabaseTransport } from './services/sync-supabase';
+import type { MobileUsersTransport } from './services/mobile-users';
+import { createSupabaseMobileTransport } from './services/mobile-users-supabase';
 
 /** safeStorage: DPAPI en Windows. En Linux sin llavero cae a «basic_text» (sin protección real): se rechaza. */
 export function electronVault(): Vault {
@@ -35,4 +37,16 @@ export function syncTransport(): SyncTransport | null {
   const url = import.meta.env.MAIN_VITE_SUPABASE_URL?.trim();
   const key = import.meta.env.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
   return url && key ? createSupabaseTransport(url, key) : null;
+}
+
+/** Transporte de los usuarios del celular (E3): upsert de `store_users` y la Edge Function `sync-user`. Solo llave publicable. */
+export function mobileTransport(): MobileUsersTransport | null {
+  const url = import.meta.env.MAIN_VITE_SUPABASE_URL?.trim();
+  const key = import.meta.env.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  return url && key ? createSupabaseMobileTransport(url, key) : null;
+}
+
+/** Dirección del celular, para el QR. Sin ella la caja muestra el código de tienda en grande. */
+export function monitorUrl(): string | null {
+  return import.meta.env.MAIN_VITE_MONITOR_URL?.trim() || null;
 }

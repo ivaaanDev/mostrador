@@ -698,3 +698,100 @@ describe('nada sensible en logs', () => {
     sync.stop();
   });
 });
+
+describe('otros servicios con la nube (E3): withAccessToken y afterPass', () => {
+  it('da el access token vigente; varias llamadas a la vez renuevan UNA sola vez y el token nuevo se guarda antes de usarlo', async () => {
+    const t = fakeTransport();
+    const cloud = makeCloud();
+    connectLocally(cloud);
+    const sync = makeSync(cloud, t.transport);
+    sync.start();
+    const seen: string[] = [];
+    let savedBeforeUse = true;
+    const use = (token: string) => {
+      // En cuanto se usa el token nuevo, el refresh token nuevo ya debe estar guardado (cifrado).
+      if (cloud.session()?.refreshToken === REFRESH0) savedBeforeUse = false;
+      seen.push(token);
+      return Promise.resolve(token);
+    };
+    const results = await Promise.all([sync.withAccessToken(use), sync.withAccessToken(use), sync.withAccessToken(use)]);
+    expect(new Set(results).size).toBe(1);
+    expect(t.refreshes).toEqual([REFRESH0]); // una sola renovación aunque se pidió varias veces (y el envío también la usa)
+    expect(savedBeforeUse).toBe(true);
+    expect(cloud.session()?.refreshToken).toBe('refresh-token-secreto-1');
+    expect(seen).toHaveLength(3);
+  });
+
+  it('si la nube responde 401, renueva una vez y reintenta con el token nuevo', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    const tokens: string[] = [];
+    const result = await sync.withAccessToken(async (token) => {
+      tokens.push(token);
+      if (tokens.length === 1) throw new TransportError('auth', 'bad_jwt');
+      return 'listo';
+    });
+    expect(result).toBe('listo');
+    expect(tokens).toHaveLength(2);
+    expect(tokens[1]).not.toBe(tokens[0]);
+    expect(sync.needsReconnect()).toBe(false);
+  });
+
+  it('un 401 que sigue después de renovar pide reconectar; una sesión caída también', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    await expect(sync.withAccessToken(async () => { throw new TransportError('auth', 'bad_jwt'); })).rejects.toMatchObject({ kind: 'sesion' });
+    expect(sync.needsReconnect()).toBe(true);
+
+    const t2 = fakeTransport();
+    const second = await started(t2);
+    await expect(second.sync.withAccessToken(async () => { throw new TransportError('sesion', 'user_banned'); })).rejects.toMatchObject({ kind: 'sesion' });
+    expect(second.sync.needsReconnect()).toBe(true);
+  });
+
+  it('un fallo de red se propaga tal cual y no pide reconectar', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    await expect(sync.withAccessToken(async () => { throw new TransportError('red', null, 'fetch failed'); })).rejects.toMatchObject({ kind: 'red' });
+    expect(sync.needsReconnect()).toBe(false);
+  });
+
+  it('sin sesión de la nube, o con «Reconecta la nube», lanza sesion sin llamar a nada', async () => {
+    const t = fakeTransport();
+    const cloud = makeCloud();
+    const sync = makeSync(cloud, t.transport);
+    const fn = vi.fn(async () => 'x');
+    await expect(sync.withAccessToken(fn)).rejects.toMatchObject({ kind: 'sesion', code: 'SIN_NUBE' });
+
+    connectLocally(cloud);
+    t.onRefresh = () => new TransportError('sesion', 'refresh_token_not_found');
+    sync.start();
+    await tick(10);
+    expect(sync.needsReconnect()).toBe(true);
+    await expect(sync.withAccessToken(fn)).rejects.toMatchObject({ kind: 'sesion', code: 'RECONECTAR' });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('afterPass corre tras una pasada con internet y NO tras una pasada con falla de red', async () => {
+    const t = fakeTransport();
+    const afterPass = vi.fn(async () => undefined);
+    const { sync } = await started(t, { afterPass });
+    expect(afterPass).toHaveBeenCalled();
+
+    afterPass.mockClear();
+    t.onSend = () => new TransportError('red', null, 'fetch failed');
+    queue('products', 'p-offline');
+    await sync.flush();
+    expect(afterPass).not.toHaveBeenCalled();
+  });
+
+  it('un error dentro de afterPass no tumba el envío', async () => {
+    const t = fakeTransport();
+    const afterPass = vi.fn(async () => { throw new Error('boom'); });
+    const { sync } = await started(t, { afterPass });
+    queue('products', 'p-after');
+    await sync.flush();
+    expect(pendingCount()).toBe(0);
+    expect(logged.flat().join(' ')).toContain('error inesperado');
+  });
+});
