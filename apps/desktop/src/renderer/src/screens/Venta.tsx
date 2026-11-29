@@ -271,7 +271,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
                 aria-current={t.id === active.id ? 'true' : undefined}
                 onPress={() => { if (t.id !== active.id) run(call('ticket.switch', { ticketId: t.id })); }}
               >
-                {`Ticket ${t.number} · ${t.lineCount} · ${formatMXN(t.totalCents)}`}
+                {`Ticket ${t.number}${t.fromMobile ? ` · ${t.fromMobile} (celular)` : ''} · ${t.lineCount} · ${formatMXN(t.totalCents)}`}
               </Button>
             ))}
           </nav>
@@ -283,6 +283,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
           <h2>Venta actual</h2>
           <span className="muted">Ticket {active.number}</span>
         </header>
+        {active.note ? <p className="notice" role="note">{`Nota: ${active.note}`}</p> : null}
         <div className="ticket-total" role="status" aria-label="Total">
           <span className="ticket-total-label">Total</span>
           <span className="ticket-total-amount">{formatMXN(active.totalCents)}</span>

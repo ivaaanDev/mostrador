@@ -74,6 +74,8 @@ export interface SyncDeps {
   readonly currentOperatorId: () => string | null;
   /** Tras cada pasada sin fallas de red (E3: reintentar los cambios pendientes de los usuarios del celular). Nunca lanza. */
   readonly afterPass?: () => Promise<void>;
+  /** Cada vez que se renueva el access token (E4: Realtime sigue con el nuevo). Nunca lanza. */
+  readonly onAccessToken?: (accessToken: string) => void;
   readonly batchSize?: number;
   readonly flushEveryMs?: number;
   readonly heartbeatEveryMs?: number;
@@ -346,6 +348,7 @@ export class SyncService {
     // Si la app muere aquí, al arrancar la caja sigue conectada con el token vigente.
     if (!this.deps.cloud.saveRefreshToken(fresh.refreshToken)) throw new TransportError('sesion', null, 'sin sesión');
     this.#access = { token: fresh.accessToken, expiresAtMs: fresh.expiresAtMs };
+    try { this.deps.onAccessToken?.(fresh.accessToken); } catch { /* quien escucha no puede romper la renovación */ }
     return fresh.accessToken;
   }
 

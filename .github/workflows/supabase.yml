@@ -57,9 +57,9 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      # Base de datos, Auth, la API REST y las Edge Functions; sin estudio, almacenamiento, realtime ni el resto.
+      # Base de datos, Auth, la API REST, Realtime (E4) y las Edge Functions; sin estudio, almacenamiento ni el resto.
       - name: Levantar Supabase local
-        run: supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,mailpit
+        run: supabase start -x studio,imgproxy,storage-api,logflare,vector,supavisor,mailpit
 
       # sync-user usa la llave service_role DEL STACK LOCAL (la inyecta la CLI en el entorno de la función; no es un secreto).
       - name: Servir las Edge Functions
@@ -73,7 +73,7 @@ jobs:
           done
           echo "La función no respondió"; cat "$RUNNER_TEMP/functions.log"; exit 1
 
-      - name: Sincronización de la caja y usuarios del celular contra Supabase local
+      - name: Sincronización, usuarios del celular y comandos contra Supabase local
         run: |
           eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SERVICE_ROLE_KEY)=')"
           export SUPABASE_IT_URL="$API_URL" SUPABASE_IT_PUBLISHABLE_KEY="$PUBLISHABLE_KEY"

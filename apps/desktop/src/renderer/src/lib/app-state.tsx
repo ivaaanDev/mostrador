@@ -15,9 +15,17 @@ export interface AppState {
   /** Estado de la sincronización con la nube (solo conteos). */
   readonly sync: SyncStatus;
   setSetup(status: SetupStatus): void;
+  /**
+   * Mientras el diálogo de cobro está abierto, una caja que se cierra (por ejemplo, desde el celular) no cambia la
+   * pantalla: el diálogo explica por qué no se puede cobrar y el ticket queda intacto. Al cerrarlo, se pide el efectivo inicial.
+   */
+  readonly cashHeld: boolean;
+  holdCash(held: boolean): void;
 }
 
-type Loading = { readonly kind: 'cargando' } | { readonly kind: 'error'; readonly message: string } | { readonly kind: 'listo'; readonly state: Omit<AppState, 'setSetup'> };
+type Stored = Omit<AppState, 'setSetup' | 'cashHeld' | 'holdCash'>;
+
+type Loading = { readonly kind: 'cargando' } | { readonly kind: 'error'; readonly message: string } | { readonly kind: 'listo'; readonly state: Stored };
 
 export const NO_SYNC: SyncStatus = { state: 'sin_nube', pending: 0, stuck: 0, lastSyncAt: null };
 
@@ -33,6 +41,7 @@ const AppStateContext = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: (state: AppState) => ReactNode }) {
   const [loading, setLoading] = useState<Loading>({ kind: 'cargando' });
+  const [cashHeld, setCashHeld] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -42,7 +51,7 @@ export function AppStateProvider({ children }: { children: (state: AppState) => 
       })
       .catch((err: unknown) => { if (alive) setLoading({ kind: 'error', message: errorMessage(err) }); });
 
-    const patch = (partial: Partial<Omit<AppState, 'setSetup'>>) =>
+    const patch = (partial: Partial<Stored>) =>
       setLoading((prev) => (prev.kind === 'listo' ? { kind: 'listo', state: { ...prev.state, ...partial } } : prev));
     const offs = [
       onEvent('session.changed', (operator) => {
@@ -69,6 +78,8 @@ export function AppStateProvider({ children }: { children: (state: AppState) => 
 
   const value: AppState = {
     ...loading.state,
+    cashHeld,
+    holdCash: setCashHeld,
     setSetup: (setup) => setLoading((prev) => (prev.kind === 'listo' ? { kind: 'listo', state: { ...prev.state, setup } } : prev)),
   };
   return <AppStateContext.Provider value={value}>{children(value)}</AppStateContext.Provider>;

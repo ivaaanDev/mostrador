@@ -7,10 +7,11 @@
 //     Esc cancela (lo cierra el diálogo; no se maneja aquí). ← y → (forma de pago): solo hay efectivo, no hacen nada.
 //   - Esc o Cancelar cierran sin llamar a main: el ticket queda igual.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { amountDueCents, canPay, changeCents, eventToKey, findAction, formatMXN, parsePesos, shortcutLabel } from '@pos/core';
 import type { SaleResult } from '@pos/contracts';
 import { AppDialog, Button, TextField } from '@pos/ui';
+import { useAppState } from '../lib/app-state';
 import { call, errorMessage } from '../lib/ipc';
 
 const QUICK_AMOUNTS = [5_000, 10_000, 20_000, 50_000] as const;
@@ -32,6 +33,13 @@ export function CobroDialog({ ticketId, totalCents, onClose, onDone }: {
   const [showNotes, setShowNotes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+
+  // Si la caja se cierra con este diálogo abierto, la pantalla espera: aquí se ve por qué no se puede cobrar.
+  const { holdCash } = useAppState();
+  useEffect(() => {
+    holdCash(true);
+    return () => holdCash(false);
+  }, [holdCash]);
 
   const { dueCents } = amountDueCents(totalCents);
   const paid = parsePesos(paidText);

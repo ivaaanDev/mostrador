@@ -15,7 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "dist:win": "node ../../scripts/require-windows.mjs && electron-vite build && electron-builder --win --x64 --publish never",
     "dist:dir": "electron-vite build && electron-builder --dir",
-    "test:cloud": "SUPABASE_IT_REQUIRED=1 vitest run src/main/services/sync.integration.test.ts src/main/services/mobile-users.integration.test.ts"
+    "test:cloud": "SUPABASE_IT_REQUIRED=1 vitest run src/main/services/sync.integration.test.ts src/main/services/mobile-users.integration.test.ts src/main/services/commands.integration.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",

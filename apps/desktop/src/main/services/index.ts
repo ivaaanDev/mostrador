@@ -17,6 +17,7 @@ import { CashService } from './cash';
 import { CloudService, type CloudApi, type Vault } from './cloud';
 import { SyncService, type SyncTransport } from './sync';
 import { CatalogService } from './catalog';
+import { CommandsService, type CommandsTransport } from './commands';
 import { CorteService } from './corte';
 import { ImportService } from './import';
 import { InventoryService } from './inventory';
@@ -51,6 +52,7 @@ export interface AppServices {
   readonly cloud: CloudService;
   readonly sync: SyncService;
   readonly mobile: MobileUsersService;
+  readonly commands: CommandsService;
   readonly flags: { recoveredFromCrash: boolean };
   setupStatus(): SetupStatus;
   createLocalStore(input: { storeName: string; adminName: string; adminPassword: string }): Promise<SetupStatus>;
@@ -73,6 +75,8 @@ export function createServices(deps: {
     transport?: SyncTransport | null;
     /** Usuarios del celular (E3): upsert de `store_users` y `sync-user`. */
     mobileTransport?: MobileUsersTransport | null;
+    /** Comandos del celular (E4): consulta, resultado y Realtime. */
+    commandsTransport?: CommandsTransport | null;
     /** Dirección del celular (MAIN_VITE_MONITOR_URL), para el QR. */
     monitorUrl?: string | null;
   };
@@ -100,10 +104,11 @@ export function createServices(deps: {
   // La sincronización y la nube se necesitan entre sí: `cloud` avisa cuando cambia la sesión y `sync` dice si hay que reconectar.
   let syncRef: SyncService | null = null;
   let mobileRef: MobileUsersService | null = null;
+  let commandsRef: CommandsService | null = null;
   const cloud = new CloudService({
     settings, audit, log: deps.log,
     needsReconnect: () => syncRef?.needsReconnect() ?? false,
-    onChange: () => syncRef?.start(),
+    onChange: () => { syncRef?.start(); commandsRef?.start(); },
     api: deps.cloud?.api ?? null,
     vault: deps.cloud?.vault ?? { isAvailable: () => false, encrypt: () => '', decrypt: () => '' },
     currentOperatorId: () => auth.current()?.id ?? null,
@@ -118,6 +123,8 @@ export function createServices(deps: {
     currentOperatorId: () => auth.current()?.id ?? null,
     // Tras cada pasada con internet se atienden los cambios pendientes de los usuarios del celular (E3).
     afterPass: async () => { await mobileRef?.retryPending(); },
+    // Realtime sigue con el access token nuevo (E4).
+    onAccessToken: (token) => commandsRef?.setToken(token),
   });
   syncRef = sync;
 
@@ -130,6 +137,17 @@ export function createServices(deps: {
   mobileRef = mobile;
   auth.beforePasswordChange = (id, next) => mobile.beforePasswordChange(id, next);
   const users = new UsersService(deps.db, audit, auth, Date.now, mobile);
+
+  // Comandos del celular (E4): también hablan con la nube SOLO a través de `sync.withAccessToken`.
+  const commands = new CommandsService({
+    db: deps.db, audit, cloud, log: deps.log,
+    withToken: (fn) => sync.withAccessToken(fn),
+    transport: deps.cloud?.commandsTransport ?? null,
+    tickets: ticket, corte, cash,
+    emitTickets: (state) => deps.emit('ticket.changed', state),
+    notice: (message) => deps.emit('commands.notice', { message }),
+  });
+  commandsRef = commands;
 
   return {
     db: deps.db,
@@ -152,6 +170,7 @@ export function createServices(deps: {
     cloud,
     sync,
     mobile,
+    commands,
     flags: { recoveredFromCrash: false },
     setupStatus: () => setupStatus(settings),
     createLocalStore: (input) => createLocalStore({ db: deps.db, settings, audit }, input),

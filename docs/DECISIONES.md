@@ -295,3 +295,29 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - El proyecto de Supabase necesita la función desplegada (`supabase functions deploy sync-user`), `SUPABASE_SERVICE_ROLE_KEY` en el entorno de la función, «Minimum password length» = 8 y la protección de contraseñas filtradas activa (ver `supabase/README.md`).
 - `users.create` y `users.update` ya no aceptan `mobileAccess`: dar o quitar el acceso pasa por `users.setMobileAccess`. Los usuarios con acceso guardado desde la B1 (sin espejo) aparecen como «Falta la contraseña del celular»; se crea el espejo al ponerles contraseña.
 - La caja sigue siendo la fuente de verdad: el espejo nunca tiene más acceso que ella (la función solo concilia con lo que dice `store_users`).
+
+## ADR-016 · Comandos del celular: `store_commands`, `submit_command` y una caja que revalida y aplica
+
+**Contexto.** El celular debe poder crear una comanda, cancelarla, registrar entradas y salidas de efectivo y cerrar el corte. No habla con la caja (ADR-013): la nube es el buzón y la caja sigue siendo la fuente de verdad.
+
+**Decisión.**
+- **Tabla `store_commands`** (migración `20261129000001_comandos.sql`): `id` UUID que genera el celular, `store_id`, `kind`, `payload` jsonb, `created_by` (`store_users.id`), `status` (`pendiente`, `aplicado`, `rechazado`), `result` (`{message, …}` en español), `created_at`, `applied_at`. Los tipos y su permiso viven en `command_kinds` (SQL) y en `COMMAND_PERMISSION` (`@pos/core`); `commands.sql.test.ts` falla si difieren.
+- **El celular solo entra por `submit_command(id, kind, payload)`** (`security definer`): exige un usuario activo y con acceso al celular, `role_has_permission` del tipo, el formato exacto del payload (llaves exactas, sin precios ni totales) y, para cancelar, que el `commandId` sea una `comanda.crear` de su tienda. Idempotente por id (mismo id y mismos datos devuelve la fila; otros datos u otro usuario, `ID_OCUPADO`). **Máximo 30 comandos pendientes por usuario** (`DEMASIADOS_PENDIENTES`; reenviar uno que ya existe no cuenta). Errores con código fijo en el mensaje.
+- **RLS.** Sin INSERT ni DELETE para nadie. SELECT: la cuenta de la tienda lee los de su tienda, el usuario del celular los suyos y su admin los de su tienda. UPDATE solo de la cuenta de la tienda y solo de `status`, `result` y `applied_at` (privilegio por columna); un trigger exige `pendiente → aplicado | rechazado`, con `applied_at`, y congela lo demás, hasta para `postgres`. Un UPDATE del celular no da error: actualiza 0 filas (ver `TRAMPAS.md`).
+- **La caja revalida TODO** (`CommandsService`, `services/commands.ts`). zod otra vez (`COMMAND_SCHEMAS`, `@pos/contracts`) y los permisos del operador LOCAL cuyo `id` es el `created_by` (debe existir, estar activo y tener `mobileAccess`): si la caja le quitó el permiso, se rechaza aunque la nube lo haya aceptado. No importa quién tenga la sesión en la caja.
+- **El id del comando es la llave de idempotencia.** Es el id del ticket de una comanda y el `movementId` de una entrada o salida. La tabla local `applied_commands` (migración `0008_comandos`) guarda cada comando resuelto; aplicar el cambio y anotarlo es UNA transacción. Después se avisa a la nube (`status`, `result`); si falla, se reintenta sin volver a aplicar.
+- **Realtime solo despierta.** La caja escucha los INSERT de su tienda, pero nunca aplica lo que trae el evento: consulta los pendientes en orden de llegada. También consulta al arrancar, en cada (re)conexión de Realtime y cada 30 s. El token de Realtime se renueva con `SyncService.onAccessToken`; todo lo demás sigue pasando por `withAccessToken` (un solo dueño del refresh token, ADR-015).
+- **Qué hace cada tipo**, con los mismos servicios y reglas de la ventana:
+  - `comanda.crear` (`venta.cobrar`): un ticket PENDIENTE nuevo, sin volverlo el activo, con origen celular (`StoredTicket.origin`) y los eventos `agregado` con fuente `celular` y el usuario del celular. Precio y existencia salen de la caja. Todo o nada. Máximo 10 tickets abiertos. Con la caja cerrada se rechaza.
+  - `comanda.cancelar` (`venta.eliminarTicket`): elimina el ticket abierto con sus eventos `ticket_eliminado`; si ya se cobró, se rechaza.
+  - `caja.entrada` y `caja.salida`: `CorteService.moveIn`, con las reglas de la D1.
+  - `caja.cerrar` (`caja.corte`): `CorteService.closeIn`, con la foto de la D1. Los tickets abiertos se conservan.
+  - Los comandos de caja llevan `cashSessionId` y se comparan con la caja abierta DENTRO de la transacción: si no es, «La caja ya cambió.».
+- **Un error inesperado no rechaza al instante.** Un `PosError` se rechaza con su mensaje; cualquier otra excepción (un bug) se registra sin datos y se reintenta, y al tercer intento se rechaza con «La caja no pudo aplicar este comando.» para no atorar la cola.
+- **Cobrar con la caja cerrada.** El cobro responde «La caja se cerró desde el celular. Abre la caja y vuelve a cobrar este ticket.» (si el último cierre fue un comando) o «La caja está cerrada. Abre la caja y vuelve a cobrar este ticket.». Mientras el diálogo de cobro está abierto, la ventana no cambia a «¿Efectivo inicial?» (`cashHeld`): el diálogo explica y el ticket queda intacto.
+- **`ticket_events.source` acepta `celular`.** SQLite no tiene CHECK en esa columna; en la nube se cambió el CHECK (`drop` y `add constraint`), sin reconstruir la tabla.
+
+**Consecuencias.**
+- Hay que aplicar `supabase db push` y el proyecto necesita Realtime activo (lo está por omisión).
+- `applied_commands` no se purga: es chica (una fila por comando) y su `id` debe seguir existiendo mientras la nube pudiera volver a entregarlo.
+- Un comando que llega justo al suscribirse puede no despertar a la caja; la consulta cada 30 s lo cubre (ver `TRAMPAS.md`).

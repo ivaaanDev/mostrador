@@ -18,6 +18,7 @@ import { outbox, products, saleLines, sales } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
 import type { CashService } from './cash';
+import { CASH_CLOSED, CASH_CLOSED_FROM_MOBILE, lastCloseWasFromMobile } from './command-state';
 import { recordMovement } from './stock';
 import type { TicketService } from './ticket';
 
@@ -69,7 +70,7 @@ export class SalesService {
       }
 
       const cashSessionId = this.cash.openSessionId(tx);
-      if (!cashSessionId) throw new PosError('CONFLICTO', 'Abre la caja antes de cobrar.');
+      if (!cashSessionId) throw new PosError('CONFLICTO', lastCloseWasFromMobile(tx) ? CASH_CLOSED_FROM_MOBILE : CASH_CLOSED);
 
       const ticket = this.tickets.openTicket(tx, input.ticketId);
       if (!ticket) throw new PosError('NO_ENCONTRADO', 'Ese ticket ya no está abierto.');

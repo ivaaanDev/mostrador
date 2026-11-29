@@ -5,7 +5,7 @@ import { registerIpc } from './ipc';
 import { initLog, log } from './log';
 import { applyDataDirOverride, resolvePaths } from './paths';
 import { createServices, type AppServices, type Emit } from './services';
-import { cloudApi, electronVault, mobileTransport, monitorUrl, syncTransport } from './cloud-config';
+import { cloudApi, commandsTransport, electronVault, mobileTransport, monitorUrl, syncTransport } from './cloud-config';
 import { createMainWindow } from './window';
 import { showMessage } from './dialogs';
 
@@ -51,6 +51,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     services?.backup.stop();
+    services?.commands.stop();
     services?.sync.stop();
   });
 
@@ -82,7 +83,7 @@ if (!app.requestSingleInstanceLock()) {
     const emit: Emit = (event, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload);
     };
-    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), monitorUrl: monitorUrl() } });
+    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), commandsTransport: commandsTransport(), monitorUrl: monitorUrl() } });
     services = s;
 
     registerIpc(buildHandlers(s, () => mainWindow), {
@@ -121,6 +122,7 @@ if (!app.requestSingleInstanceLock()) {
     s.updater.start();
     s.backup.schedule(6);
     s.sync.start();
+    s.commands.start();
   }).catch((err: unknown) => {
     log.error('[app] no se pudo iniciar', err);
     dialog.showErrorBox(
