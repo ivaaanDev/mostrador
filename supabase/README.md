@@ -82,6 +82,7 @@ SUPABASE_IT_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY SUPABASE_IT_FUNCTIONS_LOG=/tmp/fu
 - `20261127000001_latido` (E2): `device_heartbeat(p_device)`, la hora del servidor en `devices.last_seen_at` cada 60 s y `revoked_at` de vuelta; solo la cuenta dueña de la tienda del equipo.
 - `20261127000002_sync_permisos` (E2): permisos que faltaban para el upsert real (`store_users` y `sale_lines`).
 - `20261128000001_codigo_tienda` (E3): `stores.code` (6 caracteres sin ambiguos, único, congelado) y `revoke_mobile_sessions()` (solo `service_role`).
+- `20261130000001_celular` (E5): las vistas `mobile_devices` (solo el último latido de la caja), `mobile_open_cash` (la caja abierta, sin importes) y `mobile_open_ticket_events` (eventos de tickets abiertos, para la bitácora), y `sales` en la publicación de Realtime. Aplicar con `supabase db push`.
 - `20261129000001_comandos` (E4): `command_kinds`, `store_commands`, la RPC `submit_command` (el único camino del celular; máximo 30 pendientes por usuario), su RLS y su trigger de estado, la fuente `celular` en `ticket_events` y la tabla en la publicación de Realtime. Ver ADR-016.
 
 Quién escribe y quién lee:
@@ -130,6 +131,12 @@ supabase stop
 ```
 
 Ojo: `npm run test:cloud` corre también la prueba de `sync-user` (E3) y la de los comandos del celular (E4), que además necesita **Realtime activo** (por eso ya no se excluye en el `supabase start`). Sin `functions serve` esa se queda sin función que llamar y falla: para solo la sincronización, usa `vitest run src/main/services/sync.integration.test.ts`, o sirve la función como en la sección de arriba.
+
+La app del celular tiene la suya, contra la misma Supabase local (`apps/monitor/src/data/monitor.integration.test.ts`; la corre también `npm run test:cloud -w @pos/monitor` y el trabajo `sync` del CI): un usuario espejo inicia sesión con código, usuario y contraseña, ve una venta sincronizada, manda una comanda y ve su estado por Realtime; la cuenta de la tienda no puede entrar. Con el stack de arriba y la función servida:
+
+```bash
+SUPABASE_IT_URL=$API_URL SUPABASE_IT_PUBLISHABLE_KEY=$PUBLISHABLE_KEY npm run test:cloud -w @pos/monitor
+```
 
 No uses estas variables con un proyecto remoto: la prueba crea cuentas y tiendas.
 

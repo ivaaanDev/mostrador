@@ -56,6 +56,8 @@ jobs:
         env:
           MAIN_VITE_SUPABASE_URL: ${{ vars.MAIN_VITE_SUPABASE_URL }}
           MAIN_VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY }}
+          # Dirección del celular (Vercel). Con ella la pestaña Nube dibuja el QR; sin ella, solo el código de la tienda.
+          MAIN_VITE_MONITOR_URL: ${{ vars.MAIN_VITE_MONITOR_URL }}
 
       - name: Subir instalador
         uses: actions/upload-artifact@v7
