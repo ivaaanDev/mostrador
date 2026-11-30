@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { CloudStatus, MobilePendingUser, StuckChange } from '@pos/contracts';
 import { Button, ConfirmDialog, TextField } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
-import { call, errorMessage } from '../lib/ipc';
+import { PosError, call, errorMessage } from '../lib/ipc';
 import { QrCode } from '../lib/qr';
 import { syncLabel } from '../lib/sync-label';
 import { useToast } from '../lib/toast';
@@ -32,6 +32,8 @@ export function Nube() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // Otra caja ya está conectada (ADR-017): `step` 1 muestra el aviso; 2, la confirmación del reemplazo.
+  const [otherBox, setOtherBox] = useState<{ message: string; step: 1 | 2 } | null>(null);
 
   useEffect(() => {
     call('cloud.status').then(setStatus).catch((err: unknown) => toast.show(errorMessage(err), 'error'));
@@ -58,23 +60,37 @@ export function Nube() {
 
   const refreshSetup = () => call('setup.status').then(setSetup).catch(() => undefined);
 
-  const connect = async (e: FormEvent) => {
-    e.preventDefault();
+  const connect = async (e: FormEvent | null, replace = false) => {
+    e?.preventDefault();
     if (busy) return;
     setBusy(true);
     setError(null);
+    let keepPassword = false;
     try {
       const reconnecting = sync.state === 'reconectar';
-      setStatus(await call('cloud.connect', { email, password }));
-      toast.show(reconnecting ? 'Nube reconectada.' : 'Caja conectada con la nube.');
+      setStatus(await call('cloud.connect', replace ? { email, password, replace: true } : { email, password }));
+      toast.show(replace ? 'Esta caja reemplazó a la otra.' : reconnecting ? 'Nube reconectada.' : 'Caja conectada con la nube.');
+      setOtherBox(null);
       setEmail('');
       await refreshSetup();
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof PosError && err.code === 'OTRA_CAJA') {
+        // La contraseña se queda solo mientras el aviso está abierto; se borra al cancelar o al terminar.
+        keepPassword = true;
+        setOtherBox({ message: err.message, step: 1 });
+      } else {
+        setOtherBox(null);
+        setError(errorMessage(err));
+      }
     } finally {
-      setPassword(''); // la contraseña no se queda en pantalla
+      if (!keepPassword) setPassword(''); // la contraseña no se queda en pantalla
       setBusy(false);
     }
+  };
+
+  const cancelReplace = () => {
+    setOtherBox(null);
+    setPassword('');
   };
 
   const disconnect = () => {
@@ -192,6 +208,26 @@ export function Nube() {
         </form>
       )}
 
+      <ConfirmDialog
+        isOpen={otherBox?.step === 1}
+        title="Hay otra caja conectada"
+        message={<>{otherBox?.message} Solo una caja puede estar conectada a la tienda.</>}
+        confirmLabel="Reemplazar por esta caja"
+        cancelLabel="Cancelar"
+        tone="danger"
+        onCancel={cancelReplace}
+        onConfirm={() => setOtherBox((o) => (o ? { ...o, step: 2 } : o))}
+      />
+      <ConfirmDialog
+        isOpen={otherBox?.step === 2}
+        title="¿Reemplazar la otra caja?"
+        message={<>La otra caja dejará de recibir comandos del celular y de enviar a la nube. ¿Reemplazar?</>}
+        confirmLabel="Sí, reemplazar"
+        cancelLabel="Cancelar"
+        tone="danger"
+        onCancel={cancelReplace}
+        onConfirm={() => { void connect(null, true); }}
+      />
       <ConfirmDialog
         isOpen={leaving}
         title="Desconectar de la nube"

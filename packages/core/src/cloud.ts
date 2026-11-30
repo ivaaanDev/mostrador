@@ -142,3 +142,18 @@ export function sanitizeCloudError(code: string | null | undefined, message: str
   const c = (code ?? '').trim().slice(0, 20);
   return [c, text].filter((s) => s !== '').join(': ') || 'error';
 }
+
+/**
+ * Aviso de «la tienda ya tiene otra caja» (ADR-017). `idleSeconds` es el tiempo desde el último latido de la otra
+ * caja, medido por el servidor; `null` si todavía no ha latido.
+ */
+export function otherDeviceMessage(idleSeconds: number | null): string {
+  const base = 'Esta tienda ya tiene otra caja conectada';
+  if (idleSeconds === null) return `${base} (sin latido todavía).`;
+  if (idleSeconds < 60) return `${base} (último latido hace menos de 1 min).`;
+  const minutes = Math.floor(idleSeconds / 60);
+  if (minutes < 60) return `${base} (último latido hace ${minutes} min).`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${base} (último latido hace ${hours} h).`;
+  return `${base} (último latido hace ${Math.floor(hours / 24)} días).`;
+}

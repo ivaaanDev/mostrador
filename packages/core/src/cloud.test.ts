@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPEND_ONLY_TABLES, MIRROR_TABLES, isAppendOnlyTable, isMirrorEntity, toMirrorRow, toSnakeCase } from './index';
+import { APPEND_ONLY_TABLES, MIRROR_TABLES, isAppendOnlyTable, isMirrorEntity, otherDeviceMessage, toMirrorRow, toSnakeCase } from './index';
 
 const STORE = 'aaaaaaaa-0000-0000-0000-000000000001';
 
@@ -107,5 +107,17 @@ describe('sanitizeCloudError', () => {
   it('recorta y nunca queda vacío', () => {
     expect(sanitizeCloudError(null, 'x'.repeat(500)).length).toBeLessThanOrEqual(200);
     expect(sanitizeCloudError(null, null)).toBe('error');
+  });
+});
+
+describe('otherDeviceMessage', () => {
+  it('dice hace cuánto fue el último latido', () => {
+    expect(otherDeviceMessage(null)).toBe('Esta tienda ya tiene otra caja conectada (sin latido todavía).');
+    expect(otherDeviceMessage(0)).toContain('hace menos de 1 min');
+    expect(otherDeviceMessage(59)).toContain('hace menos de 1 min');
+    expect(otherDeviceMessage(60)).toContain('hace 1 min');
+    expect(otherDeviceMessage(5 * 60 + 20)).toContain('hace 5 min');
+    expect(otherDeviceMessage(3 * 3600)).toContain('hace 3 h');
+    expect(otherDeviceMessage(3 * 86400)).toContain('hace 3 días');
   });
 });

@@ -162,6 +162,9 @@ describe.skipIf(!URL_ || !KEY)('comandos del celular contra Supabase local', () 
     commands = new CommandsService({
       db: t.db, audit: t.audit, cloud, log: quiet,
       withToken: (fn) => sync.withAccessToken(fn),
+      deviceId: () => settings.get('device_id'),
+      checkDevice: () => sync.checkDevice(),
+      blocked: () => sync.blocked(),
       transport: spy, tickets: ticketsService, corte, cash,
       emitTickets: (s) => { emitted.push(s); },
       notice: (m) => { notices.push(m); },

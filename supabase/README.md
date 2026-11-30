@@ -73,6 +73,13 @@ SUPABASE_IT_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY SUPABASE_IT_FUNCTIONS_LOG=/tmp/fu
 
 `SUPABASE_IT_SERVICE_ROLE_KEY` es la llave del stack LOCAL y solo sirve para fabricar un caso que la caja nunca produce (una cuenta de tienda mal ligada); sin ella esa prueba se salta. `SUPABASE_IT_FUNCTIONS_LOG` hace que la prueba compruebe que la contraseña no está en el log de la función.
 
+## Una sola caja por tienda (ADR-017)
+
+Una tienda tiene un solo equipo activo. La migración `20261201000001_una_caja.sql` (`supabase db push`) deja un equipo activo por tienda (el del latido más reciente; los demás quedan revocados y pasan a «Reconecta la nube»), crea `register_device`, `release_device` y `store_commands.resolved_by_device`. **Aplícala junto con la caja nueva:** una caja con el build anterior ya no puede marcar comandos como aplicados.
+
+- Para pasar la tienda a otra PC: en la PC nueva, «Nube → Conectar» y, cuando avise «Esta tienda ya tiene otra caja conectada», «Reemplazar por esta caja». O en la vieja, «Desconectar» (con internet libera el lugar).
+- `npm run test:cloud -w @pos/desktop` incluye `una-caja.integration.test.ts` (dos cajas con la misma cuenta).
+
 ## Qué hay en la nube (E1)
 
 - `20261005000000_base`: tiendas, miembros y equipos (la cuenta de la tienda es `owner`).

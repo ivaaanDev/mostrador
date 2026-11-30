@@ -685,6 +685,8 @@ export const contract = {
   'cloud.connect': channel<CloudStatus>()(z.object({
     email: z.string().trim().min(3, 'Escribe el correo de la cuenta de la tienda.').max(254),
     password: z.string().min(1, 'Escribe la contraseña.').max(72, 'La contraseña es demasiado larga.'),
+    /** Reemplaza a la otra caja conectada de la tienda (solo después de que la ventana lo confirmó). */
+    replace: z.boolean().optional(),
   })),
   'cloud.disconnect': channel<CloudStatus>()(Empty),
   'cloud.sync': channel<SyncStatus>()(Empty),
@@ -730,6 +732,8 @@ export type ErrorCode =
   | 'NO_ENCONTRADO'
   | 'CONFLICTO'
   | 'BLOQUEADO'
+  /** La tienda ya tiene otra caja conectada (ADR-017). La ventana ofrece reemplazarla. */
+  | 'OTRA_CAJA'
   | 'INTERNO';
 
 /** Electron serializa mal las excepciones entre procesos: main siempre responde con este sobre. */

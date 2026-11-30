@@ -321,3 +321,24 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - Hay que aplicar `supabase db push` y el proyecto necesita Realtime activo (lo está por omisión).
 - `applied_commands` no se purga: es chica (una fila por comando) y su `id` debe seguir existiendo mientras la nube pudiera volver a entregarlo.
 - Un comando que llega justo al suscribirse puede no despertar a la caja; la consulta cada 30 s lo cubre (ver `TRAMPAS.md`).
+
+## ADR-017 · Una sola caja conectada por tienda: reemplazo explícito, liberar al desconectar y caja revocada sin comandos
+
+**Contexto.** Todas las cajas de una tienda entran a la nube con la MISMA cuenta (ADR-013), así que el token no las distingue; solo las distingue su `device_id`. Con dos cajas conectadas, cada una traía TODOS los comandos del celular: una comanda creaba un ticket en cada PC y la PC equivocada podía marcar un comando de caja como rechazado («La caja ya cambió.»).
+
+**Decisión.**
+- **Una tienda tiene como máximo UN equipo activo** (`devices` sin `revoked_at`). Lo garantiza un índice único parcial (`devices_one_active_uq`) en la migración `20261201000001_una_caja.sql`, que antes deja activo solo al equipo con el latido más reciente de cada tienda.
+- **`register_device(equipo, tienda, nombre, reemplazar)`** (`security definer`, solo la cuenta dueña de la tienda) reemplaza al select + insert de la caja. Bloquea la fila de la tienda, así dos registros a la vez no se cruzan. Si ya hay otro equipo activo y no se pide reemplazar, responde `{ok:false, reason:'otra_caja', idle_seconds}` (los segundos son de la hora del SERVIDOR) y no cambia nada. Con reemplazo, revoca al otro y registra este en una sola operación. Un equipo revocado puede volver a registrarse con las mismas reglas: el bloqueo permanente de «Esta caja fue desactivada desde la nube» desapareció, porque desconectar ahora revoca.
+- **`release_device(equipo)`:** la caja libera su propio lugar. Idempotente.
+- **La caja, al conectar:** `OTRA_CAJA` con «Esta tienda ya tiene otra caja conectada (último latido hace N min)». La pestaña Nube ofrece «Cancelar» o «Reemplazar por esta caja», y el reemplazo pide una segunda confirmación. La contraseña no se guarda en main: la ventana la conserva solo mientras el aviso está abierto. El candado de tienda de la E2 no cambia.
+- **Al desconectar con internet,** la caja libera su lugar (tope de 5 s, por `SyncService.withAccessToken`, el único dueño del token). Sin internet solo desconecta en local; el reemplazo lo cubre.
+- **Una caja que no es la activa no hace nada.** `SyncService.checkDevice()` usa el latido: «revocado» pasa a «Reconecta la nube» y deja de enviar. `CommandsService` no consulta, no aplica y no marca mientras `blocked()`, y antes de cada pasada pregunta `checkDevice()`; si no puede comprobar que es la activa (sin internet), tampoco procesa.
+- **Candado en la nube:** `store_commands.resolved_by_device`. Para pasar a `aplicado` o `rechazado`, el trigger exige que sea un equipo activo de esa tienda; si no, `CAJA_REVOCADA`, que la caja clasifica como `sesion` (reconectar, sin contar como rechazo permanente).
+- **La admin llega a «Nube» sin caja abierta:** botón «Nube» en «¿Efectivo inicial en caja?», solo con `admin.configuracion`.
+
+**Consecuencias.**
+- Hay que aplicar `supabase db push` y actualizar la caja juntas: una caja con el build anterior no manda `resolved_by_device` y la nube ya no la deja marcar comandos.
+- La limpieza de la migración revoca equipos donde hoy hay más de uno activo: la caja revocada pasa a «Reconecta la nube».
+- Queda una carrera mínima (ver `TRAMPAS.md`): la caja vieja pasa la revisión, otra la reemplaza y aplica en local justo entonces. La nube no deja que la vieja marque el comando, así que la nueva lo aplica también.
+- **Fuera de esta decisión:** `cash_sessions` no tiene `device_id`; si la caja reemplazada dejó una caja abierta, el celular puede seguir viéndola como la caja abierta hasta que la nueva abra la suya.
+

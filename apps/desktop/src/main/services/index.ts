@@ -114,6 +114,8 @@ export function createServices(deps: {
     currentOperatorId: () => auth.current()?.id ?? null,
     deviceName: () => `Caja ${(settings.get('device_id') ?? '').slice(0, 8)}`.trim(),
     monitorUrl: deps.cloud?.monitorUrl ?? null,
+    // Al desconectar con internet, la caja libera su lugar en la nube (ADR-017).
+    releaseDevice: () => syncRef?.releaseDevice() ?? Promise.resolve(false),
   });
 
   const sync = new SyncService({
@@ -143,6 +145,10 @@ export function createServices(deps: {
     db: deps.db, audit, cloud, log: deps.log,
     withToken: (fn) => sync.withAccessToken(fn),
     transport: deps.cloud?.commandsTransport ?? null,
+    // Una sola caja por tienda (ADR-017): una caja revocada no procesa NINGÚN comando.
+    deviceId: () => settings.get('device_id'),
+    checkDevice: () => sync.checkDevice(),
+    blocked: () => sync.blocked(),
     tickets: ticket, corte, cash,
     emitTickets: (state) => deps.emit('ticket.changed', state),
     notice: (message) => deps.emit('commands.notice', { message }),

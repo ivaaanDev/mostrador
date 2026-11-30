@@ -29,6 +29,9 @@ insert into public.store_users (store_id, id, name, role, permissions, active, m
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000006', 'Sin celular', 'admin', '[]', true, false, now(), now(), 'a0000000-0000-0000-0000-000000000006'),
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000007', 'Spam', 'cajero', '[]', true, true, now(), now(), 'a0000000-0000-0000-0000-000000000007'),
   ('bbbbbbbb-0000-0000-0000-000000000001', '22222222-0000-0000-0000-000000000002', 'Admin B', 'admin', '[]', true, true, now(), now(), 'b0000000-0000-0000-0000-000000000002');
+-- La caja activa de la tienda A: la que marca los comandos (una sola caja por tienda, ADR-017).
+insert into public.devices (id, store_id, name) values
+  ('dddddddd-0000-0000-0000-00000000000a', 'aaaaaaaa-0000-0000-0000-000000000001', 'Caja A');
 
 -- ---------------------------------------------------------------- el catálogo de tipos
 select is((select count(*)::int from public.command_kinds), 5, 'hay 5 tipos de comando');
@@ -200,10 +203,11 @@ reset role;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 set local role authenticated;
 select is((select count(*)::int from public.store_commands), 6, 'la cuenta de la tienda ve los 6 comandos de su tienda');
-select lives_ok($$update public.store_commands set status = 'aplicado', result = '{"message":"Comanda creada","ticketNumber":3}', applied_at = now()
+select lives_ok($$update public.store_commands set status = 'aplicado', result = '{"message":"Comanda creada","ticketNumber":3}', applied_at = now(), resolved_by_device = 'dddddddd-0000-0000-0000-00000000000a'
     where id = 'c0000000-0000-0000-0000-000000000001'$$, 'la cuenta de la tienda marca «aplicado»');
 select is((select result ->> 'ticketNumber' from public.store_commands where id = 'c0000000-0000-0000-0000-000000000001'), '3', 'con su resultado');
-select lives_ok($$update public.store_commands set status = 'rechazado', result = '{"message":"La caja ya cambió."}', applied_at = now()
+select lives_ok($$update public.store_commands set status = 'rechazado', result = '{"message":"La caja ya cambió."}', applied_at = now(),
+      resolved_by_device = 'dddddddd-0000-0000-0000-00000000000a'
     where id = 'c0000000-0000-0000-0000-000000000004'$$, 'y marca «rechazado»');
 select is((select status from public.store_commands where id = 'c0000000-0000-0000-0000-000000000004'), 'rechazado', 'con su estado');
 select throws_ok($$update public.store_commands set status = 'pendiente', result = null, applied_at = null where id = 'c0000000-0000-0000-0000-000000000001'$$,
@@ -212,7 +216,7 @@ select throws_ok($$update public.store_commands set status = 'rechazado', result
   'P0001', null, 'ni cambia de aplicado a rechazado');
 select throws_ok($$update public.store_commands set status = 'aplicado', result = '{"message":"x"}', applied_at = null where id = 'c0000000-0000-0000-0000-000000000002'$$,
   'P0001', null, 'resolver exige applied_at');
-select throws_ok($$update public.store_commands set status = 'rechazado', result = '{"nota":"x"}', applied_at = now() where id = 'c0000000-0000-0000-0000-000000000002'$$,
+select throws_ok($$update public.store_commands set status = 'rechazado', result = '{"nota":"x"}', applied_at = now(), resolved_by_device = 'dddddddd-0000-0000-0000-00000000000a' where id = 'c0000000-0000-0000-0000-000000000002'$$,
   '23514', null, 'resolver exige un mensaje en result');
 select throws_ok($$update public.store_commands set kind = 'caja.entrada' where id = 'c0000000-0000-0000-0000-000000000002'$$,
   '42501', null, 'la cuenta de la tienda no cambia el tipo');
@@ -241,7 +245,8 @@ select is((select id from public.submit_command('d0000000-0000-0000-0000-0000000
 reset role;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
 set local role authenticated;
-select lives_ok($$update public.store_commands set status = 'aplicado', result = '{"message":"ok"}', applied_at = now()
+select lives_ok($$update public.store_commands set status = 'aplicado', result = '{"message":"ok"}', applied_at = now(),
+      resolved_by_device = 'dddddddd-0000-0000-0000-00000000000a'
     where id = 'd0000000-0000-0000-0000-000000000001'$$, 'la caja resuelve uno');
 reset role;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000007","role":"authenticated"}', true);

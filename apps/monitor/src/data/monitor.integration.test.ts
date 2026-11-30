@@ -215,6 +215,7 @@ describe.skipIf(!URL_ || !KEY)('el celular contra Supabase local', () => {
     woke = 0;
     await must(owner.from('store_commands').update({
       status: 'aplicado', result: { message: 'Comanda recibida en la caja (ticket 4).', ticketNumber: 4 }, applied_at: new Date().toISOString(),
+      resolved_by_device: ids.device, // una sola caja por tienda: la nube pide el equipo activo (ADR-017)
     }).eq('id', sent.id), 'resolver comando');
     expect(await waitFor(() => woke > 0)).toBe(true);
     const row = await luis.commandRow(sent.id);

@@ -27,7 +27,8 @@ const fakeVault = (available = true): Vault => ({
 interface FakeOptions {
   mobile?: boolean;
   owned?: { id: string; name: string; code?: string } | null;
-  revoked?: boolean;
+  /** Ya hay otra caja activa en la tienda (ADR-017). */
+  other?: { idleSeconds: number | null };
   signInError?: Error;
   delayMs?: number;
 }
@@ -42,7 +43,8 @@ function fakeApi(opts: FakeOptions = {}) {
     createStore: async (name) => { calls.createStore(name); return { id: CLOUD_STORE.id, name }; },
     registerDevice: async (input) => {
       calls.registerDevice(input);
-      if (opts.revoked) throw new PosError('VALIDACION', 'Esta caja fue desactivada desde la nube.');
+      if (opts.other && !input.replace) return { ok: false, idleSeconds: opts.other.idleSeconds };
+      return { ok: true, replaced: opts.other ? 1 : 0 };
     },
   };
   const api: CloudApi = {
@@ -61,8 +63,11 @@ let settings: Settings;
 let logged: unknown[][];
 let log: Logger;
 
-const service = (api: CloudApi | null, vault: Vault = fakeVault()) =>
-  new CloudService({ settings, audit: t.audit, api, vault, log, currentOperatorId: () => null, deviceName: () => 'Caja test' });
+const service = (api: CloudApi | null, vault: Vault = fakeVault(), releaseDevice?: () => Promise<boolean>) =>
+  new CloudService({
+    settings, audit: t.audit, api, vault, log, currentOperatorId: () => null, deviceName: () => 'Caja test',
+    ...(releaseDevice ? { releaseDevice } : {}),
+  });
 
 const allText = () => JSON.stringify([
   t.db.select().from(auditLog).all(), t.db.select().from(outbox).all(), logged,
@@ -122,7 +127,7 @@ describe('conectar', () => {
     const { api, calls } = fakeApi();
     await service(api).connect(EMAIL, PASSWORD);
     expect(calls.registerDevice).toHaveBeenCalledWith({
-      storeId: CLOUD_STORE.id, deviceId: 'de000000-0000-4000-8000-000000000001', name: 'Caja test',
+      storeId: CLOUD_STORE.id, deviceId: 'de000000-0000-4000-8000-000000000001', name: 'Caja test', replace: false,
     });
   });
 
@@ -168,11 +173,33 @@ describe('conectar', () => {
     expect(settings.get('cloud_session')).toBeNull();
   });
 
-  it('una caja revocada desde la nube no se conecta', async () => {
-    const { api } = fakeApi({ revoked: true });
-    await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({ message: 'Esta caja fue desactivada desde la nube.' });
+  it('con otra caja activa en la tienda: OTRA_CAJA con el último latido, y no se guarda nada', async () => {
+    const { api, calls } = fakeApi({ other: { idleSeconds: 5 * 60 + 12 } });
+    await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({
+      code: 'OTRA_CAJA', message: 'Esta tienda ya tiene otra caja conectada (último latido hace 5 min).',
+    });
+    expect(calls.registerDevice).toHaveBeenCalledWith(expect.objectContaining({ replace: false }));
     expect(settings.get('cloud_session')).toBeNull();
     expect(settings.get('mode')).toBe('local');
+    expect(t.db.select().from(auditLog).all().some((r) => r.action.startsWith('nube.'))).toBe(false);
+  });
+
+  it('la otra caja sin latido todavía se dice así', async () => {
+    const { api } = fakeApi({ other: { idleSeconds: null } });
+    await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({ message: expect.stringContaining('sin latido todavía') });
+  });
+
+  it('reemplazar: conecta, pide replace a la nube y deja auditoría', async () => {
+    const { api, calls } = fakeApi({ other: { idleSeconds: 30 } });
+    await expect(service(api).connect(EMAIL, PASSWORD, { replace: true })).resolves.toMatchObject({ connected: true });
+    expect(calls.registerDevice).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
+    expect(settings.get('cloud_session')).not.toBeNull();
+    expect(t.db.select().from(auditLog).all().some((r) => r.action === 'nube.caja_reemplazada')).toBe(true);
+  });
+
+  it('con el lugar libre, conectar normal no audita un reemplazo', async () => {
+    await service(fakeApi().api).connect(EMAIL, PASSWORD);
+    expect(t.db.select().from(auditLog).all().map((r) => r.action)).toEqual(['nube.conectada']);
   });
 
   it('ya conectada: pide desconectar primero', async () => {
@@ -197,7 +224,7 @@ describe('desconectar y estado', () => {
     const cloud = service(api);
     await cloud.connect(EMAIL, PASSWORD);
 
-    const status = cloud.disconnect();
+    const status = await cloud.disconnect();
     expect(status).toEqual({ configured: true, connected: false, storeName: null, email: null, storeCode: null, mobileUrl: null });
     expect(settings.get('cloud_session')).toBeNull();
     expect(settings.get('mode')).toBe('local');
@@ -207,9 +234,40 @@ describe('desconectar y estado', () => {
     await expect(cloud.connect(EMAIL, PASSWORD)).resolves.toMatchObject({ connected: true });
   });
 
-  it('desconectar sin estar conectada no truena ni audita', () => {
+  it('desconectar con internet libera el lugar de esta caja en la nube', async () => {
+    const release = vi.fn(async () => true);
+    const cloud = service(fakeApi().api, fakeVault(), release);
+    await cloud.connect(EMAIL, PASSWORD);
+    await cloud.disconnect();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(cloud.session()).toBeNull();
+    expect(t.db.select().from(auditLog).all().find((r) => r.action === 'nube.desconectada')?.data).toMatchObject({ liberada: true });
+  });
+
+  it('sin internet (no se pudo liberar) desconecta solo en local', async () => {
+    const release = vi.fn(async () => false);
+    const cloud = service(fakeApi().api, fakeVault(), release);
+    await cloud.connect(EMAIL, PASSWORD);
+    await expect(cloud.disconnect()).resolves.toMatchObject({ connected: false });
+    expect(settings.get('cloud_session')).toBeNull();
+    expect(t.db.select().from(auditLog).all().find((r) => r.action === 'nube.desconectada')?.data).toMatchObject({ liberada: false });
+  });
+
+  it('si liberar truena, igual desconecta', async () => {
+    const cloud = service(fakeApi().api, fakeVault(), async () => { throw new Error('boom'); });
+    await cloud.connect(EMAIL, PASSWORD);
+    await expect(cloud.disconnect()).resolves.toMatchObject({ connected: false });
+  });
+
+  it('desconectar sin estar conectada no libera nada', async () => {
+    const release = vi.fn(async () => true);
+    await service(fakeApi().api, fakeVault(), release).disconnect();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('desconectar sin estar conectada no truena ni audita', async () => {
     const cloud = service(fakeApi().api);
-    expect(cloud.disconnect().connected).toBe(false);
+    expect((await cloud.disconnect()).connected).toBe(false);
     expect(t.db.select().from(auditLog).all().some((r) => r.action.startsWith('nube.'))).toBe(false);
   });
 
@@ -237,14 +295,14 @@ describe('una caja no mezcla tiendas', () => {
   it('antes de la primera sincronización se puede conectar a otra tienda', async () => {
     const cloud = service(fakeApi().api);
     await cloud.connect(EMAIL, PASSWORD);
-    cloud.disconnect();
+    await cloud.disconnect();
     await expect(service(fakeApi({ owned: OTHER }).api).connect(EMAIL, PASSWORD)).resolves.toMatchObject({ storeName: OTHER.name });
   });
 
   it('después de sincronizar, otra tienda se rechaza ANTES de crear, registrar o guardar nada', async () => {
     await service(fakeApi().api).connect(EMAIL, PASSWORD);
     settings.set('cloud_synced_store_id', CLOUD_STORE.id); // lo escribe la primera confirmación de la sincronización
-    service(fakeApi().api).disconnect();
+    await service(fakeApi().api).disconnect();
 
     const { api, calls } = fakeApi({ owned: OTHER });
     await expect(service(api).connect(EMAIL, PASSWORD)).rejects.toMatchObject({
@@ -267,7 +325,7 @@ describe('una caja no mezcla tiendas', () => {
     const cloud = service(fakeApi().api);
     await cloud.connect(EMAIL, PASSWORD);
     settings.set('cloud_synced_store_id', CLOUD_STORE.id);
-    cloud.disconnect();
+    await cloud.disconnect();
     expect(settings.get('cloud_synced_store_id')).toBe(CLOUD_STORE.id);
     await expect(service(fakeApi().api).connect(EMAIL, PASSWORD)).resolves.toMatchObject({ connected: true });
   });
@@ -311,7 +369,7 @@ describe('refresh token nuevo', () => {
       settings, audit: t.audit, api: fakeApi().api, vault: fakeVault(), log, currentOperatorId: () => null, deviceName: () => 'Caja', onChange,
     });
     await cloud.connect(EMAIL, PASSWORD);
-    cloud.disconnect();
+    await cloud.disconnect();
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
