@@ -1,0 +1,6 @@
+{
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npm run build -w @pos/monitor",
+  "outputDirectory": "apps/monitor/dist",
+  "framework": null
+}

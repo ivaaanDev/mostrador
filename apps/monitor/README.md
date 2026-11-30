@@ -35,17 +35,18 @@ Sin ellas la app dice «Falta configurar la conexión» y no se conecta a nada.
 
 1. En Vercel: **Add New → Project** y elige el repositorio.
 2. **Root Directory**: déjalo **vacío** (la raíz del repositorio). Hace falta la raíz porque `@pos/core`, `@pos/contracts` y `@pos/ui` son paquetes del workspace.
-3. **Framework Preset**: `Other`.
-4. En **Build & Development Settings** (activa «Override» en cada uno):
+3. La configuración de Vercel vive en `vercel.json`, en la raíz del repositorio. En el panel **no hacen falta overrides**: ni Framework Preset, ni Install Command, ni Build Command, ni Output Directory. Lo que dice el archivo:
 
    | Campo | Valor |
    |---|---|
-   | Install Command | `npm ci` |
-   | Build Command | `npm run build -w @pos/monitor` |
-   | Output Directory | `apps/monitor/dist` |
+   | `installCommand` | `npm ci --ignore-scripts` |
+   | `buildCommand` | `npm run build -w @pos/monitor` |
+   | `outputDirectory` | `apps/monitor/dist` |
+   | `framework` | `null` |
 
-5. En **Settings → General → Node.js Version**: `24.x` (el repo fija Node 24).
-6. En **Settings → Environment Variables** (Production y Preview):
+   **¿Por qué `--ignore-scripts`?** El `postinstall` de la raíz es de Electron (descarga e instala el binario de la caja). El celular no lo usa y en Vercel solo estorba o falla. Ningún paquete que necesita el build del celular depende de scripts de instalación.
+4. En **Settings → General → Node.js Version**: `24.x` (el repo fija Node 24).
+5. En **Settings → Environment Variables** (Production y Preview):
 
    | Nombre | Valor |
    |---|---|
@@ -54,9 +55,9 @@ Sin ellas la app dice «Falta configurar la conexión» y no se conecta a nada.
    | `ELECTRON_SKIP_BINARY_DOWNLOAD` | `1` (el `npm ci` de la raíz no debe bajar el binario de Electron; el CI hace lo mismo) |
 
    Las variables `VITE_*` se leen al **construir**: si cambias una, hay que volver a desplegar.
-7. **Deploy**. Vercel da HTTPS, que es lo que exige una PWA para instalarse.
+6. **Deploy**. Vercel da HTTPS, que es lo que exige una PWA para instalarse.
 
-No hace falta `vercel.json`: la app no tiene rutas del lado del cliente (la navegación es por pestañas), así que no se necesita ningún rewrite. Vercel sirve `index.html` y `sw.js` con `max-age=0, must-revalidate`, que es lo que conviene.
+El `vercel.json` no tiene rewrites: la app no tiene rutas del lado del cliente (la navegación es por pestañas). Vercel sirve `index.html` y `sw.js` con `max-age=0, must-revalidate`, que es lo que conviene.
 
 ### Después de publicar: que la caja muestre el QR
 
