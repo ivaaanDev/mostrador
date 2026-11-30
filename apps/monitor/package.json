@@ -8,9 +8,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:cloud": "SUPABASE_IT_REQUIRED=1 vitest run src/data/monitor.integration.test.ts"
   },
   "dependencies": {
+    "@pos/contracts": "0.1.0",
     "@pos/core": "0.1.0",
     "@pos/ui": "0.1.0",
     "@supabase/supabase-js": "2.117.2",

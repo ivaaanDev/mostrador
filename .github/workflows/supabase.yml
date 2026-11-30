@@ -73,12 +73,13 @@ jobs:
           done
           echo "La función no respondió"; cat "$RUNNER_TEMP/functions.log"; exit 1
 
-      - name: Sincronización, usuarios del celular y comandos contra Supabase local
+      - name: Sincronización, usuarios del celular, comandos y la app del celular contra Supabase local
         run: |
           eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SERVICE_ROLE_KEY)=')"
           export SUPABASE_IT_URL="$API_URL" SUPABASE_IT_PUBLISHABLE_KEY="$PUBLISHABLE_KEY"
           export SUPABASE_IT_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_IT_FUNCTIONS_LOG="$RUNNER_TEMP/functions.log"
           npm run test:cloud -w @pos/desktop
+          npm run test:cloud -w @pos/monitor
 
       - name: La contraseña no quedó en el log de la función ni en el del contenedor
         run: |

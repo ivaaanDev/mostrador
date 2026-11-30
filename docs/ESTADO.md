@@ -4,7 +4,7 @@
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
 **Último commit en main:** `a36b9b7 feat(e3): usuarios espejo del celular con sync-user, código de tienda y QR (#16)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) mezclada (#14). E2 (sincronización) mezclada (#15). E3 (usuarios en el celular) mezclada (#16). E4 (comandos del celular) hecha en la rama `feat/e4-comandos`, sin mezclar.
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) mezclada (#14). E2 (sincronización) mezclada (#15). E3 (usuarios en el celular) mezclada (#16). E4 (comandos del celular) mezclada (#17). E5 (conectar el celular) hecha en la rama `feat/e5-celular`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -210,9 +210,20 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
   - **Cosas que no salieron como en el plan:** el celular marcando «aplicado» no da `42501` sino 0 filas (RLS), así que las pruebas comprueban que sigue `pendiente`; el CHECK de `store_commands.result` dejaba pasar un resultado sin `message` (`NULL` pasa un CHECK) y se corrigió con `coalesce`.
   - Falta: `supabase db push`; probar a mano con el proyecto de Ivan (mandar comandos desde SQL o con la E5); el CI de Linux (ahora levanta Realtime) y el de Windows; mezclar a `main`.
 
+- **E5 · Conectar el celular:** rama `feat/e5-celular`. Hecho (la migración nueva NO está aplicada al proyecto remoto; Ivan la aplica con `supabase db push`). La C4 se descartó: las pantallas de `apps/monitor` van directo contra Supabase.
+  - **Nube** (`20261130000001_celular.sql`, probada con `supabase db reset`): `mobile_devices` (solo `id` y `last_seen_at` de los equipos no revocados), `mobile_open_cash` (la caja abierta, sin importes; la leen `caja.entrada`, `caja.salida` y `caja.corte`), `mobile_open_ticket_events` (eventos de tickets abiertos, solo `reportes.bitacora`; la misma regla que `BitacoraService`) y `sales` en la publicación de Realtime. pgTAP `celular_e5.test.sql` (23; 289 en total).
+  - **Inicio de sesión:** código de tienda (de `?tienda=` o tecleado, recordado en el teléfono), usuario y contraseña; el correo se arma con `mobileEmail`. Si la cuenta no está ligada a un `store_users` activo, con acceso y de esa tienda (por ejemplo, la cuenta de la tienda), se cierra la sesión y dice «Esta cuenta no tiene acceso desde el celular». Errores en español: contraseña incorrecta, usuario desactivado y sin internet. Cada minuto revisa que el usuario siga activo.
+  - **Capa de datos** (`apps/monitor/src/data/`): `MonitorSource` (interfaz) con `source-supabase.ts` (paginado, ids en tandas de 80, errores como `SourceError`) y una fuente falsa para pruebas. Los cálculos son los de la caja: `buildCashCut` + `redactCashCut` (corte, con los mismos datos que `CorteService.#cutFor`), `buildBitacoraReport`, `can()`, `normalizeText` (búsqueda con la regla de `CatalogService.search`), `businessDate`.
+  - **Pantallas** (360 px, solo tokens de `@pos/ui`; pestañas según `can()`): Hoy (ventas, reembolsos, neto y «Caja conectada» / «Caja sin conexión desde hace N min» con `devices.last_seen_at`), Ventas (por día o folio, detalle; costo en `null` sin `reportes.ver`), Corte (caja abierta, «Cerrar corte» en dos pasos con el `cashSessionId` que se ve; cortes anteriores desde `cut_summary`), Comanda (buscar, piezas o kilos, nota, estado de cada envío y cancelar), Caja (entradas y salidas) y Bitácora.
+  - **Comandos:** el id lo genera el celular y se conserva en los reintentos; el payload se valida con `COMMAND_SCHEMAS` antes de mandar; si la caja lleva más de 2 min sin latido avisa «La caja no está conectada; se aplicará cuando vuelva» y deja mandar igual; `SIN_ACCESO` se reintenta 3 veces (1, 2 y 4 s) con el mismo id; sin internet no manda nada. El estado llega por Realtime con consulta de respaldo (10 s mientras haya algo pendiente, 30 s en las demás pantallas).
+  - **PWA:** `registerType: 'prompt'` con el aviso «Hay una versión nueva» (busca al abrir, al volver y cada hora); el service worker solo guarda archivos de la app, nunca respuestas de Supabase (`pwa.test.ts`). `apps/monitor/README.md` explica los pasos para Vercel (sin publicar), cómo se ve una actualización y cómo poner `MAIN_VITE_MONITOR_URL` (variable de GitHub y `.env.local`). `windows.yml` ahora pasa esa variable a `dist:win`.
+  - **Hallazgo:** `signOut()` de supabase-js es global por defecto y cerraba también la sesión de la cuenta de la tienda (la caja). Ahora es `{ scope: 'local' }`. Ver `TRAMPAS.md`.
+  - Pruebas: 78 unitarias en `apps/monitor` (corte = `buildCashCut` con pieza, granel, común, cancelada, reembolso de otra caja y redondeo ≠ 0, y redactado sin `reportes.ver`; bitácora igual a `buildBitacoraReport`; permisos que ocultan pantallas; mensajes de error; caja sin conexión a 0, 119, 121 s, 45 min y nunca; comandos y reintentos; búsqueda; adaptador real con un cliente falso) y 9 de integración contra la Supabase local (`monitor.integration.test.ts`, dentro de `npm run test:cloud -w @pos/monitor` y del trabajo `sync` del CI): la cuenta de la tienda no entra, un usuario espejo entra, ve la venta sincronizada, el admin ve costo y bitácora y el cajero no, una venta nueva llega por Realtime, manda una comanda y ve «aplicado», sin permiso lo rechaza la nube y un usuario desactivado ya no entra.
+  - Falta: `supabase db push`; probar a mano con el proyecto de Ivan y un teléfono (instalar la PWA, entrar con el QR, mandar una comanda con la caja abierta, quitar internet); publicar en Vercel y poner `MAIN_VITE_MONITOR_URL`; el CI de Linux y el de Windows; mezclar a `main`.
+
 ## Siguiente
 
-Lo que siga en `docs/PLAN.md` (E5). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
+Lo que siga en `docs/PLAN.md` (la semana F; antes, el arreglo de «una sola caja conectada por tienda», ver Problemas conocidos). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
 
 ### Pendientes para E1 (hechos)
 
@@ -257,6 +268,8 @@ Lo que siga en `docs/PLAN.md` (E5). Pendientes de la clienta: el redondeo (hoy 0
 - Redondeo (lo necesita la C3), tope de salidas (la D1) y aviso de bitácora (la C2)
 
 ## Problemas conocidos
+
+- **Varias cajas en la misma tienda (arreglar después de la E5):** cada caja conectada a la misma tienda procesa TODOS los comandos del celular. Una comanda crea un ticket en cada PC, y un comando de caja (entrada, salida o cerrar corte) puede quedar marcado como rechazado por la PC equivocada («La caja ya cambió.»). Se resolverá con «una sola caja conectada por tienda» (por ejemplo, un equipo activo por tienda en `devices`). No se arregló en la E5.
 
 - **CI de Windows, dos pruebas inestables (`fix/ci-inestables`, mezclada en #13; arregladas; en ambos casos fue la prueba, no la app):**
   - Rendimiento: «cobrar un ticket de 50 renglones…» falló por el timeout de 5 s de Vitest. El umbral de 200 ms no falló; la preparación (350 transacciones) era lo lento. Ahora el ticket se arma una vez, cada repetición cobra una copia sembrada en `drafts`, y las tres pruebas de rendimiento llevan timeout de 30 s. Umbrales sin cambio.
