@@ -10,6 +10,7 @@ import type { CloudStatus } from '@pos/contracts';
 import type { Audit } from './audit';
 import type { Settings } from './settings';
 import type { Logger } from '../log';
+import { otherDeviceMessage } from '@pos/core';
 import { PosError } from '../errors';
 
 /** Lo que se guarda (cifrado) de la sesión de la nube. */
@@ -32,8 +33,13 @@ export interface CloudSession {
   /** Tienda de la que esta cuenta es dueña, si ya existe. */
   ownedStore(): Promise<{ id: string; name: string; code?: string } | null>;
   createStore(name: string): Promise<{ id: string; name: string; code?: string }>;
-  /** Registra el equipo. Rechaza (PosError) si fue revocado. */
-  registerDevice(input: { storeId: string; deviceId: string; name: string }): Promise<void>;
+  /**
+   * Registra (o reactiva) el equipo. Una tienda tiene UN equipo activo (ADR-017): si ya hay otro y no se pide
+   * `replace`, responde `ok: false` con el último latido del otro (segundos, por la hora del servidor).
+   * Con `replace`, la nube revoca al otro y registra este en una sola operación.
+   */
+  registerDevice(input: { storeId: string; deviceId: string; name: string; replace: boolean }):
+    Promise<{ ok: true; replaced: number } | { ok: false; idleSeconds: number | null }>;
 }
 
 export interface CloudApi {
@@ -63,6 +69,11 @@ export interface CloudDeps {
   readonly onChange?: () => void;
   /** Dirección del celular (MAIN_VITE_MONITOR_URL). Sin ella no hay QR, solo el código de tienda. */
   readonly monitorUrl?: string | null;
+  /**
+   * Libera el lugar de esta caja en la nube (ADR-017). Lo da el arranque con `SyncService`, que es el único dueño del
+   * token. Devuelve false si no se pudo (sin internet, tiempo agotado). Nunca lanza.
+   */
+  readonly releaseDevice?: () => Promise<boolean>;
 }
 
 const OTHER_STORE = 'Esta caja ya se sincronizó con otra tienda.';
@@ -85,7 +96,7 @@ export class CloudService {
     };
   }
 
-  async connect(email: string, password: string): Promise<CloudStatus> {
+  async connect(email: string, password: string, opts: { replace?: boolean } = {}): Promise<CloudStatus> {
     const { api, vault, settings } = this.deps;
     if (!api) throw new PosError('VALIDACION', 'Esta versión no tiene la nube configurada.');
     if (!vault.isAvailable()) {
@@ -113,7 +124,11 @@ export class CloudService {
       if (locked !== null && (owned === null || owned.id !== locked)) throw new PosError('CONFLICTO', OTHER_STORE);
       if (reconnecting && owned?.id !== existing.storeId) throw new PosError('CONFLICTO', OTHER_STORE);
       const store = owned ?? (await session.createStore(storeName));
-      await session.registerDevice({ storeId: store.id, deviceId, name: this.deps.deviceName() });
+      const registered = await session.registerDevice({
+        storeId: store.id, deviceId, name: this.deps.deviceName(), replace: opts.replace === true,
+      });
+      // Otra caja ya está conectada: no se guarda nada y la ventana pregunta si se reemplaza.
+      if (!registered.ok) throw new PosError('OTRA_CAJA', otherDeviceMessage(registered.idleSeconds));
 
       const stored: StoredSession = {
         storeId: store.id, storeName: store.name, email: email.trim(), userId: session.userId, refreshToken: session.refreshToken,
@@ -122,7 +137,7 @@ export class CloudService {
       settings.set('cloud_session', vault.encrypt(JSON.stringify(stored)));
       settings.set('mode', 'nube');
       this.deps.audit({
-        action: reconnecting ? 'nube.reconectada' : 'nube.conectada', operatorId: this.deps.currentOperatorId(), data: { tiendaNube: store.id },
+        action: registered.replaced > 0 ? 'nube.caja_reemplazada' : reconnecting ? 'nube.reconectada' : 'nube.conectada', operatorId: this.deps.currentOperatorId(), data: { tiendaNube: store.id },
       });
       this.deps.onChange?.();
       return this.status();
@@ -136,13 +151,22 @@ export class CloudService {
     }
   }
 
-  /** Borra la sesión guardada. Los datos de la caja no se tocan. */
-  disconnect(): CloudStatus {
+  /**
+   * Borra la sesión guardada. Los datos de la caja no se tocan. Con internet, antes libera el lugar de esta caja en la
+   * nube (ADR-017); sin internet solo desconecta en local y el reemplazo de otra caja lo cubre.
+   */
+  async disconnect(): Promise<CloudStatus> {
     const { settings } = this.deps;
     const had = settings.get('cloud_session') !== null;
+    let released = false;
+    if (had && this.deps.releaseDevice) {
+      try { released = await this.deps.releaseDevice(); } catch { released = false; }
+    }
     settings.delete('cloud_session');
     settings.set('mode', 'local');
-    if (had) this.deps.audit({ action: 'nube.desconectada', operatorId: this.deps.currentOperatorId() });
+    if (had) {
+      this.deps.audit({ action: 'nube.desconectada', operatorId: this.deps.currentOperatorId(), data: { liberada: released } });
+    }
     this.deps.onChange?.();
     return this.status();
   }

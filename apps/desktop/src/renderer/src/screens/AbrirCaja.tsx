@@ -2,10 +2,11 @@
 // La ventana convierte a centavos enteros; main vuelve a validar y decide.
 
 import { useState, type FormEvent } from 'react';
-import { parsePesos } from '@pos/core';
+import { can, parsePesos } from '@pos/core';
 import type { CurrentOperator } from '@pos/contracts';
 import { Button, TextField } from '@pos/ui';
 import { call, errorMessage } from '../lib/ipc';
+import { Nube } from './Nube';
 
 const MAX_CENTS = 10_000_000;
 
@@ -13,6 +14,8 @@ export function AbrirCaja({ operator }: { operator: CurrentOperator }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // La admin puede entrar a «Nube» sin abrir una caja (para desconectar o reemplazar la caja).
+  const [showCloud, setShowCloud] = useState(false);
 
   const cents = parsePesos(text);
   const fieldError = text.trim() !== '' && (cents === null || cents > MAX_CENTS)
@@ -35,6 +38,19 @@ export function AbrirCaja({ operator }: { operator: CurrentOperator }) {
       setBusy(false);
     }
   };
+
+  if (showCloud && can(operator, 'admin.configuracion')) {
+    return (
+      <main className="center-screen">
+        <div className="card">
+          <Nube />
+          <div className="actions">
+            <Button variant="ghost" onPress={() => setShowCloud(false)}>Volver</Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="center-screen">
@@ -59,6 +75,9 @@ export function AbrirCaja({ operator }: { operator: CurrentOperator }) {
           <Button variant="ghost" isDisabled={busy} onPress={() => { call('auth.logout').catch((err: unknown) => setError(errorMessage(err))); }}>
             Cambiar de usuario
           </Button>
+          {can(operator, 'admin.configuracion') ? (
+            <Button variant="ghost" isDisabled={busy} onPress={() => setShowCloud(true)}>Nube</Button>
+          ) : null}
         </div>
       </form>
     </main>

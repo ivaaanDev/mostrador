@@ -20,7 +20,7 @@ import { openTestDb, seedOperator, seedProduct, type TestDb } from './test-db';
 import { TransportError } from './sync';
 import { MAX_OPEN_TICKETS, TicketService } from './ticket';
 
-interface Reported { id: string; status: string; result: CommandResult; appliedAt: string }
+interface Reported { id: string; status: string; result: CommandResult; appliedAt: string; deviceId: string }
 
 class FakeTransport implements CommandsTransport {
   /** Lo que la nube tiene como `pendiente`. */
@@ -37,9 +37,9 @@ class FakeTransport implements CommandsTransport {
     return this.cloud.slice(0, limit);
   }
 
-  async report(_token: string, id: string, status: 'aplicado' | 'rechazado', result: CommandResult, appliedAt: string): Promise<void> {
+  async report(_token: string, id: string, status: 'aplicado' | 'rechazado', result: CommandResult, appliedAt: string, deviceId: string): Promise<void> {
     if (this.failReport) throw this.failReport;
-    this.reported.push({ id, status, result, appliedAt });
+    this.reported.push({ id, status, result, appliedAt, deviceId });
     this.cloud = this.cloud.filter((c) => c['id'] !== id);
   }
 
@@ -63,6 +63,10 @@ let emitted: TicketState[];
 let notices: string[];
 let logged: unknown[][];
 let sessionOn: boolean;
+/** Qué responde la nube cuando la caja pregunta si sigue siendo la activa (ADR-017). */
+let deviceState: 'activo' | 'revocado' | 'desconocido';
+let blockedNow: boolean;
+const oneBox = { deviceId: () => 'caja-1', checkDevice: async () => deviceState, blocked: () => blockedNow };
 let who: CurrentOperator;
 let mary: CurrentOperator; // admin, en la caja
 let ana: string; // celular: caja.entrada y caja.corte
@@ -100,7 +104,7 @@ beforeEach(async () => {
   t = openTestDb();
   clock = Date.parse('2026-11-27T18:00:00Z');
   transport = new FakeTransport();
-  cashNotified = 0; emitted = []; notices = []; logged = []; sessionOn = true;
+  cashNotified = 0; emitted = []; notices = []; logged = []; sessionOn = true; deviceState = 'activo'; blockedNow = false;
   const push = (...a: unknown[]) => { logged.push(a); };
   const log = { error: push, warn: push, info: push } as unknown as Logger;
 
@@ -119,6 +123,7 @@ beforeEach(async () => {
     db: t.db, audit: t.audit,
     cloud: { session: () => (sessionOn ? ({ storeId: 'tienda-1' } as never) : null) },
     withToken: (fn) => fn('token-de-prueba'),
+    ...oneBox,
     transport, tickets, corte, cash,
     emitTickets: (s) => { emitted.push(s); },
     notice: (m) => { notices.push(m); },
@@ -484,7 +489,7 @@ describe('idempotencia y aviso a la nube', () => {
     service.stop();
     transport.failReport = null;
     const again = new CommandsService({
-      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'tienda-1' } as never) }, withToken: (fn) => fn('t'), transport,
+      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'tienda-1' } as never) }, withToken: (fn) => fn('t'), ...oneBox, transport,
       tickets, corte, cash, emitTickets: () => undefined, notice: () => undefined, log: { error() {}, warn() {}, info() {} } as unknown as Logger,
       now: () => clock, pollEveryMs: 1_000_000,
     });
@@ -514,9 +519,9 @@ describe('idempotencia y aviso a la nube', () => {
 
   it('un rechazo permanente al avisar queda con su código y no frena a los demás', async () => {
     const original = transport.report.bind(transport);
-    transport.report = async (token, id, status, result, at) => {
+    transport.report = async (token, id, status, result, at, deviceId) => {
       if (id === bad) throw new TransportError('permanente', 'NO_ACTUALIZADO', 'no');
-      return original(token, id, status, result, at);
+      return original(token, id, status, result, at, deviceId);
     };
     const bad = randomUUID();
     const good = randomUUID();
@@ -545,7 +550,7 @@ describe('errores inesperados', () => {
     service.stop();
     let boom = true;
     const broken = new CommandsService({
-      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'tienda-1' } as never) }, withToken: (fn) => fn('t'), transport,
+      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'tienda-1' } as never) }, withToken: (fn) => fn('t'), ...oneBox, transport,
       tickets: { ...tickets, createComandaIn: () => { if (boom) throw new Error('bug'); return { number: 1, lineCount: 1 }; }, deleteOpenIn: tickets.deleteOpenIn.bind(tickets), openTicket: tickets.openTicket.bind(tickets), activeState: tickets.activeState.bind(tickets) } as never,
       corte, cash, emitTickets: () => undefined, notice: () => undefined, log: { error: (...a: unknown[]) => logged.push(a), warn() {}, info() {} } as unknown as Logger,
       now: () => clock, pollEveryMs: 1_000_000,
@@ -571,7 +576,7 @@ describe('sin nube, nada corre', () => {
     service.stop();
     sessionOn = false;
     const idle = new CommandsService({
-      db: t.db, audit: t.audit, cloud: { session: () => null }, withToken: (fn) => fn('t'), transport, tickets, corte, cash,
+      db: t.db, audit: t.audit, cloud: { session: () => null }, withToken: (fn) => fn('t'), ...oneBox, transport, tickets, corte, cash,
       emitTickets: () => undefined, notice: () => undefined, log: { error() {}, warn() {}, info() {} } as unknown as Logger, now: () => clock,
     });
     const fetchesBefore = transport.fetches;
@@ -588,7 +593,7 @@ describe('sin nube, nada corre', () => {
   it('sin transporte (la versión no trae la nube) tampoco', async () => {
     service.stop();
     const idle = new CommandsService({
-      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'x' } as never) }, withToken: (fn) => fn('t'), transport: null, tickets, corte, cash,
+      db: t.db, audit: t.audit, cloud: { session: () => ({ storeId: 'x' } as never) }, withToken: (fn) => fn('t'), ...oneBox, transport: null, tickets, corte, cash,
       emitTickets: () => undefined, notice: () => undefined, log: { error() {}, warn() {}, info() {} } as unknown as Logger, now: () => clock,
     });
     idle.start();
@@ -638,5 +643,79 @@ describe('Realtime solo despierta', () => {
     expect(transport.subscription!.tokens).toEqual(['token-nuevo']);
     service.stop();
     expect(transport.subscription!.closed).toBe(1);
+  });
+});
+
+describe('una sola caja por tienda (ADR-017)', () => {
+  const entry = (id: string, cents = 100): RawCommand => cmd('caja.entrada', { cashSessionId: sessionId, amountCents: cents, reason: 'x' }, ana, id);
+  const movements = () => t.db.select().from(cashMovements).all().length;
+
+  it('al marcar un comando dice con qué caja lo hace', async () => {
+    const id = randomUUID();
+    await send(entry(id));
+    expect(reportedOf(id)).toMatchObject({ status: 'aplicado', deviceId: 'caja-1' });
+  });
+
+  it('con la caja activa, aplica normal', async () => {
+    await send(entry(randomUUID()));
+    expect(movements()).toBe(1);
+  });
+
+  it('una caja revocada (la nube lo dice) no trae ni aplica ni marca NINGÚN comando', async () => {
+    deviceState = 'revocado';
+    const id = randomUUID();
+    const fetches = transport.fetches;
+    await send(entry(id), cmd('comanda.crear', { lines: [{ productId: sabritas, qty: 1 }] }, ana));
+    expect(transport.fetches).toBe(fetches);
+    expect(movements()).toBe(0);
+    expect(applied(id)).toBeUndefined();
+    expect(transport.reported).toHaveLength(0);
+    expect(transport.cloud).toHaveLength(2); // siguen pendientes en la nube: los toma la caja nueva
+  });
+
+  it('sin poder comprobarlo (sin internet) tampoco aplica nada', async () => {
+    deviceState = 'desconocido';
+    await send(entry(randomUUID()));
+    expect(movements()).toBe(0);
+    expect(transport.reported).toHaveLength(0);
+  });
+
+  it('en «Reconecta la nube» (blocked) no consulta ni avisa, aunque haya resultados sin avisar', async () => {
+    transport.failReport = new TransportError('red', null, 'sin internet');
+    const id = randomUUID();
+    await send(entry(id));
+    expect(applied(id)).toMatchObject({ reportedAt: null });
+    transport.failReport = null;
+    blockedNow = true;
+    const fetches = transport.fetches;
+    await service.poll();
+    await service.reportPending();
+    expect(transport.fetches).toBe(fetches);
+    expect(transport.reported).toHaveLength(0);
+    expect(applied(id)).toMatchObject({ reportedAt: null });
+  });
+
+  it('tras el reemplazo, la caja vieja no aplica ni marca la comanda siguiente', async () => {
+    const first = randomUUID();
+    await send(entry(first));
+    expect(reportedOf(first)).toBeDefined();
+
+    deviceState = 'revocado'; // otra caja reemplazó a esta
+    const second = randomUUID();
+    await send(entry(second, 200));
+    expect(applied(second)).toBeUndefined();
+    expect(reportedOf(second)).toBeUndefined();
+    expect(movements()).toBe(1);
+  });
+
+  it('si la nube rechaza marcar por «CAJA_REVOCADA», no cuenta como rechazo permanente y no vuelve a aplicar', async () => {
+    transport.failReport = new TransportError('sesion', 'CAJA_REVOCADA', 'caja revocada');
+    const id = randomUUID();
+    await send(entry(id));
+    expect(applied(id)).toMatchObject({ status: 'aplicado', reportedAt: null, reportAttempts: 0, reportError: null });
+    expect(movements()).toBe(1);
+    transport.failReport = null;
+    await service.poll();
+    expect(movements()).toBe(1); // nunca se aplica dos veces
   });
 });

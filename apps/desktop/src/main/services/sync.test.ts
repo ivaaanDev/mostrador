@@ -32,7 +32,9 @@ function fakeTransport() {
     attempts: 0,
     refreshes: [] as string[],
     beats: 0,
+    releases: 0,
     counter: 0,
+    onRelease: null as null | (() => TransportError | null),
     onSend: null as null | ((req: SendRequest, token: string) => TransportError | null),
     onRefresh: null as null | (() => TransportError | null),
     onBeat: null as null | (() => TransportError | { revokedAt: string | null } | null),
@@ -55,6 +57,11 @@ function fakeTransport() {
       const fail = t.onSend?.(request, token);
       if (fail) throw fail;
       t.sent.push({ table: request.table, rows: request.rows, appendOnly: request.appendOnly, token });
+    },
+    async release() {
+      t.releases += 1;
+      const fail = t.onRelease?.();
+      if (fail) throw fail;
     },
     async heartbeat() {
       t.beats += 1;
@@ -556,7 +563,7 @@ describe('sesión revocada', () => {
         isMobileUser: async () => false,
         ownedStore: async () => ({ id: STORE, name: 'Tienda' }),
         createStore: async () => { throw new Error('no debe crear'); },
-        registerDevice: async () => undefined,
+        registerDevice: async () => ({ ok: true, replaced: 0 }),
       } satisfies CloudSession),
     };
     const reconnecting = new CloudService({
@@ -583,7 +590,7 @@ describe('candado de tienda', () => {
     t.onSend = null;
     await tick(5_100);
     expect(settings.get('cloud_synced_store_id')).toBe(STORE);
-    cloud.disconnect();
+    await cloud.disconnect();
     expect(settings.get('cloud_synced_store_id')).toBe(STORE);
     sync.stop();
   });
@@ -627,6 +634,66 @@ describe('latido', () => {
     t.onBeat = () => new TransportError('red', null);
     await tick(60_000);
     expect(sync.status().state).toBe('al_dia');
+    sync.stop();
+  });
+});
+
+describe('una sola caja por tienda (ADR-017)', () => {
+  it('checkDevice: activo, y una revocada pasa a «Reconecta la nube» y bloquea', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    await expect(sync.checkDevice()).resolves.toBe('activo');
+    expect(sync.blocked()).toBe(false);
+
+    t.onBeat = () => ({ revokedAt: '2026-11-30T00:00:00Z' });
+    await expect(sync.checkDevice()).resolves.toBe('revocado');
+    expect(sync.blocked()).toBe(true);
+    expect(sync.status().state).toBe('reconectar');
+    await expect(sync.checkDevice()).resolves.toBe('revocado');
+    sync.stop();
+  });
+
+  it('checkDevice sin internet no prueba nada (desconocido) ni bloquea', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    t.onBeat = () => new TransportError('red', null);
+    await expect(sync.checkDevice()).resolves.toBe('desconocido');
+    expect(sync.blocked()).toBe(false);
+    sync.stop();
+  });
+
+  it('una caja revocada deja de enviar el outbox', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    t.onBeat = () => ({ revokedAt: '2026-11-30T00:00:00Z' });
+    await sync.checkDevice();
+    queue('products', 'p-nuevo');
+    await sync.flush();
+    await tick(5_000);
+    expect(t.sent.flatMap(idsOf)).not.toContain('p-nuevo');
+    expect(sync.status()).toMatchObject({ state: 'reconectar', pending: 1 });
+    sync.stop();
+  });
+
+  it('releaseDevice libera el lugar con el access token', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    await expect(sync.releaseDevice()).resolves.toBe(true);
+    expect(t.releases).toBe(1);
+    sync.stop();
+  });
+
+  it('releaseDevice sin internet, o ya revocada, devuelve false sin lanzar', async () => {
+    const t = fakeTransport();
+    const { sync } = await started(t);
+    t.onRelease = () => new TransportError('red', null);
+    await expect(sync.releaseDevice()).resolves.toBe(false);
+    t.onRelease = null;
+    t.onBeat = () => ({ revokedAt: '2026-11-30T00:00:00Z' });
+    await sync.checkDevice();
+    const before = t.releases;
+    await expect(sync.releaseDevice()).resolves.toBe(false);
+    expect(t.releases).toBe(before);
     sync.stop();
   });
 });

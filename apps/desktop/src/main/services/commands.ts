@@ -46,7 +46,9 @@ export interface CommandsTransport {
   /** Comandos `pendiente` de la tienda, del más viejo al más nuevo, hasta `limit`. */
   fetchPending(accessToken: string, storeId: string, limit: number): Promise<RawCommand[]>;
   /** Marca el comando como `aplicado` o `rechazado`. Si ya estaba resuelto, no hace nada (no es error). */
-  report(accessToken: string, id: string, status: 'aplicado' | 'rechazado', result: CommandResult, appliedAt: string): Promise<void>;
+  report(
+    accessToken: string, id: string, status: 'aplicado' | 'rechazado', result: CommandResult, appliedAt: string, deviceId: string,
+  ): Promise<void>;
   /** Escucha los INSERT de `store_commands` de la tienda. Solo despierta: no entrega datos. */
   subscribe(input: {
     storeId: string;
@@ -60,6 +62,12 @@ export interface CommandsDeps {
   readonly db: Db;
   readonly audit: Audit;
   readonly cloud: Pick<CloudService, 'session'>;
+  /** Id de ESTA caja (`settings.device_id`). La nube solo deja marcar comandos al equipo activo de la tienda. */
+  readonly deviceId: () => string | null;
+  /** Revisa con la nube que esta caja siga siendo la activa (ADR-017). `SyncService.checkDevice`. */
+  readonly checkDevice: () => Promise<'activo' | 'revocado' | 'desconocido'>;
+  /** Esta caja fue reemplazada o hay que reconectar: no procesa ningún comando. `SyncService.blocked`. */
+  readonly blocked: () => boolean;
   /** `SyncService.withAccessToken`: el único dueño del refresh token. */
   readonly withToken: <T>(fn: (accessToken: string) => Promise<T>) => Promise<T>;
   readonly transport: CommandsTransport | null;
@@ -178,7 +186,7 @@ export class CommandsService {
    * Si ya hay una en curso, pide otra vuelta y devuelve ESA pasada: quien espera, espera de verdad.
    */
   poll(): Promise<void> {
-    if (!this.#active || !this.deps.transport || this.deps.cloud.session() === null) return Promise.resolve();
+    if (!this.#active || !this.deps.transport || this.deps.cloud.session() === null || this.deps.blocked()) return Promise.resolve();
     if (this.#current) {
       this.#again = true;
       return this.#current;
@@ -195,11 +203,13 @@ export class CommandsService {
     try {
       do {
         this.#again = false;
+        // Solo la caja ACTIVA de la tienda trae y aplica comandos. Si no se puede comprobar (sin internet), tampoco.
+        if (this.deps.blocked() || (await this.deps.checkDevice()) !== 'activo' || gen !== this.#gen) return;
         await this.reportPending();
         const rows = await this.deps.withToken((token) => transport.fetchPending(token, session.storeId, PAGE));
         if (gen !== this.#gen) return;
         for (const raw of rows) {
-          if (gen !== this.#gen) return;
+          if (gen !== this.#gen || this.deps.blocked()) return;
           this.#resolve(raw);
         }
         await this.reportPending();
@@ -379,7 +389,8 @@ export class CommandsService {
    */
   async reportPending(): Promise<void> {
     const { db, transport } = this.deps;
-    if (!this.#active || !transport || this.#reporting) return;
+    const deviceId = this.deps.deviceId();
+    if (!this.#active || !transport || this.#reporting || !deviceId || this.deps.blocked()) return;
     this.#reporting = true;
     const gen = this.#gen;
     try {
@@ -387,9 +398,9 @@ export class CommandsService {
         .where(and(isNull(appliedCommands.reportedAt), lt(appliedCommands.reportAttempts, MAX_REPORT_ATTEMPTS)))
         .orderBy(asc(appliedCommands.appliedAt)).limit(PAGE).all();
       for (const row of rows) {
-        if (gen !== this.#gen) return;
+        if (gen !== this.#gen || this.deps.blocked()) return;
         try {
-          await this.deps.withToken((token) => transport.report(token, row.id, row.status, row.result, row.appliedAt));
+          await this.deps.withToken((token) => transport.report(token, row.id, row.status, row.result, row.appliedAt, deviceId));
           db.update(appliedCommands).set({ reportedAt: new Date((this.deps.now ?? Date.now)()).toISOString(), reportError: null })
             .where(eq(appliedCommands.id, row.id)).run();
         } catch (e) {

@@ -27,6 +27,8 @@ export function classifyError(err: ErrorLike | null | undefined): TransportError
   const status = err?.status;
   const code = err?.code ?? null;
   const message = err?.message ?? err?.name ?? 'error';
+  // La nube no deja marcar un comando a una caja revocada (ADR-017): hay que reconectar.
+  if (message === 'CAJA_REVOCADA') return new TransportError('sesion', 'CAJA_REVOCADA', 'caja revocada');
   // Sin respuesta del servidor (fetch falló) o fallas temporales.
   if (status === undefined || status === 0 || status >= 500 || status === 408 || status === 429) {
     return new TransportError('red', code ?? (status ? String(status) : null), message);
@@ -106,6 +108,16 @@ export function createSupabaseTransport(url: string, publishableKey: string): Sy
         throw classifyError({ status: res.status, code: res.error.code, message: res.error.message });
       }
       return { revokedAt: typeof res.data === 'string' ? res.data : null };
+    },
+
+    async release(accessToken, deviceId) {
+      let res;
+      try {
+        res = await dataFor(accessToken).rpc('release_device', { p_device: deviceId });
+      } catch (e) {
+        throw new TransportError('red', null, e instanceof Error ? e.name : 'error');
+      }
+      if (res.error) throw classifyError({ status: res.status, code: res.error.code, message: res.error.message });
     },
   };
 }

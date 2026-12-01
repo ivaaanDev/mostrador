@@ -60,7 +60,12 @@ export interface SyncTransport {
   send(accessToken: string, request: SendRequest): Promise<void>;
   /** Devuelve `revoked_at` del equipo (null si sigue activo). */
   heartbeat(accessToken: string, deviceId: string): Promise<{ revokedAt: string | null }>;
+  /** Libera el lugar de este equipo en la nube (ADR-017). Idempotente. */
+  release(accessToken: string, deviceId: string): Promise<void>;
 }
+
+/** Resultado de revisar si esta caja sigue siendo la activa de la tienda. */
+export type DeviceCheck = 'activo' | 'revocado' | 'desconocido';
 
 export interface SyncDeps {
   readonly db: Db;
@@ -158,6 +163,39 @@ export class SyncService {
   /** ¿La sincronización pidió «Reconecta la nube»? */
   needsReconnect(): boolean {
     return this.#needsReconnect;
+  }
+
+  /** Esta caja ya no es la activa de la tienda (o hay que reconectar): no envía ni procesa comandos. */
+  blocked(): boolean {
+    return this.#needsReconnect;
+  }
+
+  /**
+   * Revisa con la nube (el mismo latido) que esta caja siga siendo la activa. `revocado` deja la sincronización en
+   * «Reconecta la nube»; `desconocido` es sin internet o sin sincronización activa: no prueba nada.
+   */
+  async checkDevice(): Promise<DeviceCheck> {
+    if (this.#needsReconnect) return 'revocado';
+    if (!this.#active) return 'desconocido';
+    return this.#beat();
+  }
+
+  /** Libera el lugar de esta caja en la nube, con tope de tiempo. Nunca lanza; false si no se pudo. */
+  async releaseDevice(timeoutMs = 5_000): Promise<boolean> {
+    const deviceId = this.deps.settings.get('device_id');
+    const { transport } = this.deps;
+    if (!deviceId || !transport || this.deps.cloud.session() === null || this.#needsReconnect) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const run = this.withAccessToken((token) => transport.release(token, deviceId)).then(() => true);
+      const limit = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); });
+      run.catch(() => undefined);
+      return await Promise.race([run, limit]);
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   // ------------------------------------------------------------------ estado
@@ -354,28 +392,29 @@ export class SyncService {
 
   // ------------------------------------------------------------------ latido y purga
 
-  async #beat(): Promise<void> {
-    if (!this.#active) return;
+  async #beat(): Promise<DeviceCheck> {
+    if (!this.#active) return 'desconocido';
     const deviceId = this.deps.settings.get('device_id');
-    if (!deviceId) return;
+    if (!deviceId) return 'desconocido';
     const gen = this.#gen;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const token = await this.#accessToken(gen);
         const { revokedAt } = await this.deps.transport!.heartbeat(token, deviceId);
-        if (gen !== this.#gen) return;
-        if (revokedAt !== null) this.#reconnect();
-        return;
+        if (gen !== this.#gen) return 'desconocido';
+        if (revokedAt !== null) { this.#reconnect(); return 'revocado'; }
+        return 'activo';
       } catch (e) {
-        if (gen !== this.#gen) return;
+        if (gen !== this.#gen) return 'desconocido';
         const err = toTransportError(e);
         if (err.kind === 'auth' && attempt === 0) { this.#access = null; continue; }
-        if (err.kind === 'auth' || err.kind === 'sesion') this.#reconnect();
+        if (err.kind === 'auth' || err.kind === 'sesion') { this.#reconnect(); return 'revocado'; }
         // Red o error permanente (por ejemplo, la migración del latido aún no está en la nube): el envío de datos no depende de esto.
-        else this.deps.log.warn(`[nube] latido falló (${err.kind}${err.code ? ` ${err.code}` : ''})`);
-        return;
+        this.deps.log.warn(`[nube] latido falló (${err.kind}${err.code ? ` ${err.code}` : ''})`);
+        return 'desconocido';
       }
     }
+    return 'desconocido';
   }
 
   #purge(): void {

@@ -39,12 +39,12 @@ export function createSupabaseCommandsTransport(url: string, publishableKey: str
       return res.data as RawCommand[];
     },
 
-    async report(accessToken, id, status, result: CommandResult, appliedAt): Promise<void> {
+    async report(accessToken, id, status, result: CommandResult, appliedAt, deviceId): Promise<void> {
       const client = clientFor(accessToken);
       let res;
       try {
         res = await client.from('store_commands')
-          .update({ status, result, applied_at: appliedAt })
+          .update({ status, result, applied_at: appliedAt, resolved_by_device: deviceId })
           .eq('id', id).eq('status', 'pendiente')
           .select('id');
       } catch (e) {

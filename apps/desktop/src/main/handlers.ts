@@ -136,7 +136,7 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
 
     // Las sesiones guardadas antes de la E3 no traen el código de tienda: se pide una vez al abrir la pestaña.
     'cloud.status': { permission: 'admin.configuracion', run: async () => { await s.mobile.ensureStoreCode(); return s.cloud.status(); } },
-    'cloud.connect': { permission: 'admin.configuracion', run: ({ email, password }) => s.cloud.connect(email, password) },
+    'cloud.connect': { permission: 'admin.configuracion', run: ({ email, password, replace }) => s.cloud.connect(email, password, { replace: replace === true }) },
     'cloud.disconnect': { permission: 'admin.configuracion', run: () => s.cloud.disconnect() },
     // Solo conteos, sin datos de las ventas: la barra de estado la ve cualquier usuario con sesión.
     'cloud.sync': { run: () => s.sync.status() },

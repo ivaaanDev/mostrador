@@ -54,15 +54,18 @@ export function createSupabaseApi(url: string, publishableKey: string): CloudApi
           return { id, name, ...(code ? { code } : {}) };
         },
 
-        async registerDevice({ storeId, deviceId, name }) {
-          const { data: existing, error: e1 } = await client.from('devices').select('revoked_at, store_id').eq('id', deviceId).limit(1);
-          if (e1) return fail(NETWORK);
-          const found = existing[0] as { revoked_at: string | null; store_id: string } | undefined;
-          if (found?.revoked_at) throw new PosError('VALIDACION', 'Esta caja fue desactivada desde la nube.');
-          if (found && found.store_id !== storeId) throw new PosError('CONFLICTO', 'Esta caja ya está ligada a otra tienda.');
-          if (found) return; // ya estaba registrada
-          const { error: e2 } = await client.from('devices').insert({ id: deviceId, store_id: storeId, name, activated_by: userId });
-          if (e2) return fail(NETWORK);
+        async registerDevice({ storeId, deviceId, name, replace }) {
+          const { data, error: e } = await client.rpc('register_device', {
+            p_device: deviceId, p_store: storeId, p_name: name, p_replace: replace,
+          });
+          if (e) {
+            if (e.message === 'EQUIPO_DE_OTRA_TIENDA') throw new PosError('CONFLICTO', 'Esta caja ya está ligada a otra tienda.');
+            return fail(NETWORK);
+          }
+          const r = (data ?? {}) as { ok?: unknown; replaced?: unknown; idle_seconds?: unknown };
+          if (r.ok === true) return { ok: true, replaced: typeof r.replaced === 'number' ? r.replaced : 0 };
+          if (r.ok === false) return { ok: false, idleSeconds: typeof r.idle_seconds === 'number' ? r.idle_seconds : null };
+          return fail(NETWORK);
         },
       };
     },

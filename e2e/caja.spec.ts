@@ -1331,3 +1331,31 @@ test('cobrar con la caja cerrada por otro lado: el diálogo explica por qué, el
   await expect(cobroDialog()).toHaveCount(0);
   await expect(cambioVenta()).toContainText('cobrada');
 });
+
+test('una sola caja: con la caja cerrada, la admin llega a «Nube» desde «¿Efectivo inicial?» y el cajero no', async () => {
+  // La caja se cierra (en la vida real: el celular o el corte). La admin sigue pudiendo desconectar o reemplazar la caja.
+  expect(await invoke('cash.close', { countedCents: 0, print: false })).toMatchObject({ ok: true });
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nube', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Nube', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+
+  // El cajero ve la pantalla sin el botón.
+  await page.getByRole('button', { name: 'Cambiar de usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('heading', { name: '¿Efectivo inicial en caja?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nube', exact: true })).toHaveCount(0);
+
+  // Se deja la caja abierta y la sesión de la admin, como la encontraron las pruebas de antes.
+  await page.getByLabel('Efectivo inicial').fill('100');
+  await page.getByRole('button', { name: 'Abrir caja' }).click();
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});
