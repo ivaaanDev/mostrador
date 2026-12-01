@@ -48,7 +48,8 @@
 | Correo de Supabase (solo equipo, 2 por hora) | Pendiente | Configurar SMTP propio antes de invitar o recuperar contraseñas |
 | Registro público abierto en Supabase | Pendiente | Desactivar en Auth. Con el registro abierto, cualquiera puede crear una cuenta y llamar a `create_store`; RLS le impide ver lo de otra tienda, pero ensucia la base |
 | Plan gratis de Supabase (pausa, sin respaldos) | Pendiente | Decidir con el cliente (ADR-006) |
-| URL de actualizaciones y firma de código | Pendiente | ADR-007; el esqueleto detecta la URL de ejemplo y no busca |
+| URL de actualizaciones | Resuelta (F2) | `electron-builder.yml` apunta a `ivaaanDev/mostrador-versiones` (ADR-018). Hasta que exista el primer Release no hay `latest.yml` y la revisión falla en silencio («No se pudo revisar…») |
+| Firma de código | Pendiente | El instalador sale sin firma; SmartScreen advierte al instalar. Ver el README |
 | SheetJS del registro de npm (vulnerable) | Pendiente | Instalar desde su CDN cuando toque el paso 3 |
 | Distribución de teclado del escáner | Pendiente | Configurarlo igual que Windows; calibrar en la apertura |
 | Energía y USB en la PC de la tienda | Pendiente | No-break, suspensión desactivada, hora automática |
@@ -97,4 +98,10 @@
 | Desconectar sin internet no libera el lugar en la nube (una caja por tienda) | Vigente | Solo desconecta en local; la caja queda como «activa» en `devices` hasta que otra la reemplace (el aviso dirá «último latido hace N min»). Es a propósito: reemplazar es la salida |
 | `cash_sessions` no sabe de qué caja es (una caja por tienda) | Vigente | Si la caja reemplazada tenía la caja abierta, `mobile_open_cash` la sigue mostrando hasta que la nueva abra la suya; el celular toma la más reciente y, si manda algo contra la vieja, la nueva lo rechaza («La caja ya cambió.») |
 | Reactivar un equipo revocado (una caja por tienda) | Vigente | `register_device` lo permite; se perdió el mensaje «Esta caja fue desactivada desde la nube». Bloquear un equipo para siempre pediría otra columna |
-
+| Fuses y `--inspect` en el `.exe` empaquetado (F2) | Vigente | Con `RunAsNode`, `NODE_OPTIONS` e inspección apagados, el `.exe` instalado no acepta `--inspect`, `NODE_OPTIONS` ni `ELECTRON_RUN_AS_NODE`. Para depurar, usa `npm run dev`. Las e2e usan el Electron de `node_modules` (sin fuses) |
+| `FuseState` no sale del índice de `@electron/fuses` (F2) | Resuelta | `scripts/check-fuses.mjs` define los valores (48, 49, 114, 144) y usa el import por defecto, porque el paquete es CommonJS. Si cambia la versión, revisa `dist/constants` |
+| Un respaldo abierto en solo lectura deja `-wal` y `-shm` huérfanos (F2) | Resuelta | Verificar la copia de un respaldo WAL con `readonly: true` creaba esos archivos y no los borraba. Ahora se abre de escritura SOLO para pasar a `journal_mode = delete` (un único archivo) y correr `integrity_check`. Una prueba exige que la carpeta solo tenga `.db` |
+| Respaldar a una USB desconectada (F2) | Vigente | No se usa `mkdir -p` sobre la carpeta elegida: recrearía la ruta en otra unidad (o en `C:`) y daría la falsa idea de que respaldó en la USB. Si no existe o no se puede escribir, se usa la de por omisión y se avisa |
+| Probar el `.exe` empaquetado escribe en Documentos de verdad (F2) | Vigente | Un binario empaquetado (también el de `dist:dir` en Linux) crea `Documentos\Mostrador\Respaldos` aunque se le dé `--user-data-dir`. En el CI es desechable; en tu máquina, bórrala o corre con otro `HOME` |
+| Cobro abierto y actualización (F2) | Vigente | La ventana avisa a main que el cobro está abierto (`updates.chargeOpen`); se reinicia a «cerrado» al recargar la ventana. Si la ventana mintiera, main igual bloquea por tickets con renglones (un cobro siempre tiene renglones) |
+| `release.yml` arma dos veces (F2) | Vigente | Primero sin publicar (para revisar los fuses) y luego con `--publish always`. Cuesta unos minutos, pero ninguna versión sale con fuses mal puestos |

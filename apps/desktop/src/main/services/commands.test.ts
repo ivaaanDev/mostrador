@@ -59,6 +59,7 @@ let sales_: SalesService;
 let cash: CashService;
 let corte: CorteService;
 let cashNotified: number;
+let cashClosedBackups = 0;
 let emitted: TicketState[];
 let notices: string[];
 let logged: unknown[][];
@@ -104,7 +105,7 @@ beforeEach(async () => {
   t = openTestDb();
   clock = Date.parse('2026-11-27T18:00:00Z');
   transport = new FakeTransport();
-  cashNotified = 0; emitted = []; notices = []; logged = []; sessionOn = true; deviceState = 'activo'; blockedNow = false;
+  cashNotified = 0; cashClosedBackups = 0; emitted = []; notices = []; logged = []; sessionOn = true; deviceState = 'activo'; blockedNow = false;
   const push = (...a: unknown[]) => { logged.push(a); };
   const log = { error: push, warn: push, info: push } as unknown as Logger;
 
@@ -125,6 +126,7 @@ beforeEach(async () => {
     withToken: (fn) => fn('token-de-prueba'),
     ...oneBox,
     transport, tickets, corte, cash,
+    onCashClosed: () => { cashClosedBackups += 1; },
     emitTickets: (s) => { emitted.push(s); },
     notice: (m) => { notices.push(m); },
     log, now: () => clock, pollEveryMs: 1_000_000,
@@ -342,6 +344,13 @@ describe('caja.entrada y caja.salida', () => {
 });
 
 describe('caja.cerrar', () => {
+  it('al cerrar la caja desde el celular dispara el respaldo, y un rechazo no', async () => {
+    await send(cmd('caja.cerrar', { cashSessionId: randomUUID(), countedCents: 0 }, ana, randomUUID()));
+    expect(cashClosedBackups).toBe(0);
+    await send(cmd('caja.cerrar', { cashSessionId: sessionId, countedCents: 50_000 }, ana));
+    expect(cashClosedBackups).toBe(1);
+  });
+
   it('cierra con la foto de la D1, avisa y conserva los tickets abiertos', async () => {
     tickets.addBarcode('7501', 'escaner');
     const open = tickets.get().active.id;

@@ -78,6 +78,8 @@ export interface CommandsDeps {
   readonly emitTickets: (state: TicketState) => void;
   /** Aviso corto a la ventana (sin robar el foco). */
   readonly notice: (message: string) => void;
+  /** La caja se cerró desde el celular (después de confirmar): respaldo automático. */
+  readonly onCashClosed?: () => void;
   readonly log: Logger;
   readonly now?: () => number;
   readonly pollEveryMs?: number;
@@ -102,6 +104,8 @@ interface Effects {
   readonly notice?: string;
   readonly tickets?: boolean;
   readonly cash?: boolean;
+  /** La caja se cerró: toca un respaldo. */
+  readonly cashClosed?: boolean;
 }
 
 interface Applied {
@@ -345,7 +349,7 @@ export class CommandsService {
         const how = diff === 0 ? 'Sin diferencia.' : diff > 0 ? `Sobran ${formatMXN(diff)}.` : `Faltan ${formatMXN(-diff)}.`;
         return {
           result: { message: `Caja cerrada. ${how}`, differenceCents: diff },
-          effects: { cash: true, notice: `La caja se cerró desde el celular (${actor.name})` },
+          effects: { cash: true, cashClosed: true, notice: `La caja se cerró desde el celular (${actor.name})` },
         };
       }
     }
@@ -375,6 +379,7 @@ export class CommandsService {
     try {
       if (effects.tickets) this.deps.emitTickets(this.deps.tickets.activeState(this.deps.db));
       if (effects.cash) this.deps.cash.notify();
+      if (effects.cashClosed) this.deps.onCashClosed?.();
       if (effects.notice) this.deps.notice(effects.notice);
     } catch (err) {
       this.deps.log.warn('[comandos] no se pudo avisar a la ventana', err instanceof Error ? err.name : 'error');

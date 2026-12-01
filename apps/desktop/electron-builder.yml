@@ -42,11 +42,24 @@ nsis:
   shortcutName: Mostrador
   deleteAppDataOnUninstall: false
 
-# Servidor de actualizaciones. Reemplaza la URL antes del primer instalador para el cliente.
-# Opciones en docs/DECISIONES.md (ADR-007).
+# Fuses de Electron (ADR-018): se aplican al empaquetar y `scripts/check-fuses.mjs` las revisa en el CI de Windows.
+# Los demás fuses se quedan en su valor por omisión a propósito (ver docs/DECISIONES.md).
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  enableCookieEncryption: true
+
+# Actualizaciones (ADR-007, ADR-018): un repositorio PÚBLICO solo con las versiones. El código sigue en el repo privado.
+# No lleva token: el repo es público y nunca se mete un token en el instalador. Quien SUBE la versión es el CI
+# (release.yml), con un token que solo puede escribir en ese repo.
 publish:
-  provider: generic
-  url: https://REEMPLAZAR.example/mostrador/actualizaciones/
+  provider: github
+  owner: ivaaanDev
+  repo: mostrador-versiones
+  releaseType: release
 
 # Solo para pruebas del empaquetado en Linux (CI). El producto es para Windows.
 linux:

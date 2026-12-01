@@ -4,7 +4,7 @@
 import { app, type BrowserWindow } from 'electron';
 import type { HandlerMap } from './ipc';
 import type { AppServices } from './services';
-import { showMessage, showOpenFile } from './dialogs';
+import { showMessage, showOpenFile, showOpenFolder } from './dialogs';
 
 export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | null): HandlerMap {
   return {
@@ -130,9 +130,18 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
 
     'updates.status': { auth: 'publico', run: () => s.updater.state() },
     'updates.installNow': { run: () => { s.updater.installNow(); return null; } },
+    'updates.chargeOpen': { run: ({ open }) => { s.updater.setChargeOpen(open); return null; } },
 
-    'backup.now': { permission: 'admin.configuracion', run: () => s.backup.now('manual') },
-    'backup.list': { permission: 'admin.configuracion', run: () => s.backup.list() },
+    'backup.status': { permission: 'admin.configuracion', run: () => s.backup.status() },
+    'backup.now': { permission: 'admin.configuracion', run: async () => { await s.backup.now('manual'); return s.backup.status(); } },
+    'backup.pickFolder': {
+      permission: 'admin.configuracion',
+      run: async () => {
+        const folder = await showOpenFolder(getWindow(), { title: 'Elegir la carpeta de respaldos' });
+        return folder ? s.backup.setFolder(folder) : s.backup.status();
+      },
+    },
+    'backup.useDefaultFolder': { permission: 'admin.configuracion', run: () => s.backup.useDefaultFolder() },
 
     // Las sesiones guardadas antes de la E3 no traen el código de tienda: se pide una vez al abrir la pestaña.
     'cloud.status': { permission: 'admin.configuracion', run: async () => { await s.mobile.ensureStoreCode(); return s.cloud.status(); } },

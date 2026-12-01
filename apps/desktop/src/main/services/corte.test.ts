@@ -335,6 +335,22 @@ describe('cerrar el corte', () => {
     expect(tickets.get().tickets.filter((x) => x.lineCount > 0)).toHaveLength(2);
   });
 
+  it('después de cerrar avisa para el respaldo; si no cierra, no avisa; si el respaldo falla, el cierre sigue', async () => {
+    let backups = 0;
+    corte.onClosed = () => { backups += 1; };
+    expect(await code(() => corte.close(-1, false))).toBe('VALIDACION');
+    expect(backups).toBe(0);
+    await corte.close(50_000, false);
+    expect(backups).toBe(1);
+    expect(await code(() => corte.close(1, false))).toBe('CONFLICTO');
+    expect(backups).toBe(1);
+
+    cash.open(10_000, mary.id);
+    corte.onClosed = () => { throw new Error('disco lleno'); };
+    await expect(corte.close(10_000, false)).resolves.toMatchObject({ countedCents: 10_000 });
+    expect(cash.status().session).toBeNull();
+  });
+
   it('cerrar dos veces es CONFLICTO y el primer cierre no cambia', async () => {
     await corte.close(50_000, false);
     const before = JSON.stringify(t.db.select().from(cashSessions).get());

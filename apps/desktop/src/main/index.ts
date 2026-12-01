@@ -51,6 +51,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     services?.backup.stop();
+    services?.updater.stop();
     services?.commands.stop();
     services?.sync.stop();
   });
@@ -83,7 +84,7 @@ if (!app.requestSingleInstanceLock()) {
     const emit: Emit = (event, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload);
     };
-    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), commandsTransport: commandsTransport(), monitorUrl: monitorUrl() } });
+    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, backupExternalDir: paths.externalBackups, dataDir: paths.data, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), commandsTransport: commandsTransport(), monitorUrl: monitorUrl() } });
     services = s;
 
     registerIpc(buildHandlers(s, () => mainWindow), {
@@ -118,9 +119,11 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     mainWindow.on('closed', () => { mainWindow = null; });
+    // Una ventana nueva o recargada no tiene el cobro abierto, aunque la anterior no alcanzara a avisar.
+    mainWindow.webContents.on('did-start-loading', () => s.updater.setChargeOpen(false));
 
     s.updater.start();
-    s.backup.schedule(6);
+    s.backup.scheduleDaily();
     s.sync.start();
     s.commands.start();
   }).catch((err: unknown) => {

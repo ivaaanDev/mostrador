@@ -66,6 +66,9 @@ export function createServices(deps: {
   db: Db;
   sqlite: Database.Database;
   backupsDir: string;
+  /** Carpeta externa de respaldos por omisión (Documentos\Mostrador\Respaldos) y la de datos de la app. */
+  backupExternalDir: string;
+  dataDir: string;
   log: Logger;
   emit: Emit;
   /** La nube: `api` es null si esta versión no la trae configurada. Sin `vault`, no se puede conectar. */
@@ -88,18 +91,22 @@ export function createServices(deps: {
   const catalog = new CatalogService(deps.db, audit, auth);
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
   const inventory = new InventoryService(deps.db, audit, auth, catalog);
-  const ticket = new TicketService(deps.db, audit, auth, cash, (state) => deps.emit('ticket.changed', state));
+  const ticket = new TicketService(deps.db, audit, auth, cash, (state) => { deps.emit('ticket.changed', state); updater.refresh(); });
   const printer = new NullPrinter();
   const sales = new SalesService(
     deps.db, audit, auth, cash, ticket, printer, () => settings.get('device_id'),
-    (state) => deps.emit('ticket.changed', state),
+    (state) => { deps.emit('ticket.changed', state); updater.refresh(); },
   );
   const bitacora = new BitacoraService(deps.db, auth);
   const corte = new CorteService(deps.db, audit, auth, cash, ticket, printer);
   const ventas = new VentasService(deps.db, audit, auth, cash, corte, printer, () => settings.get('device_id'));
   const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
-  const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => !ticket.hasItems());
-  const backup = new BackupService(deps.sqlite, deps.backupsDir, () => settings.get('backup_secondary_dir'), deps.log);
+  const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => ticket.openTicketCount());
+  const backup = new BackupService({
+    sqlite: deps.sqlite, dir: deps.backupsDir, defaultFolder: deps.backupExternalDir, dataDir: deps.dataDir,
+    settings, log: deps.log, emit: (status) => deps.emit('backup.changed', status),
+  });
+  corte.onClosed = () => backup.fireAndForget('corte');
 
   // La sincronización y la nube se necesitan entre sí: `cloud` avisa cuando cambia la sesión y `sync` dice si hay que reconectar.
   let syncRef: SyncService | null = null;
@@ -150,7 +157,8 @@ export function createServices(deps: {
     checkDevice: () => sync.checkDevice(),
     blocked: () => sync.blocked(),
     tickets: ticket, corte, cash,
-    emitTickets: (state) => deps.emit('ticket.changed', state),
+    emitTickets: (state) => { deps.emit('ticket.changed', state); updater.refresh(); },
+    onCashClosed: () => backup.fireAndForget('cierre'),
     notice: (message) => deps.emit('commands.notice', { message }),
   });
   commandsRef = commands;

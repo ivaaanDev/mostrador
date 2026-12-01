@@ -489,13 +489,26 @@ export type UpdateState =
   | { readonly kind: 'buscando' }
   | { readonly kind: 'al-dia' }
   | { readonly kind: 'descargando'; readonly version: string; readonly percent: number }
-  | { readonly kind: 'lista'; readonly version: string }
+  /** `blockedReason`: por qué NO se puede reiniciar ahora (null = se puede). Siempre se instala al cerrar. */
+  | { readonly kind: 'lista'; readonly version: string; readonly blockedReason: string | null }
   | { readonly kind: 'error'; readonly message: string };
 
 export interface BackupInfo {
   readonly file: string;
   readonly createdAt: string;
   readonly bytes: number;
+}
+
+export interface BackupStatus {
+  /** Último respaldo hecho (con su hora), o null si nunca hubo. */
+  readonly last: { readonly createdAt: string; readonly bytes: number; readonly file: string; readonly reason: string } | null;
+  /** Carpeta donde caen los respaldos de verdad (la elegida si está disponible; si no, la de por omisión). */
+  readonly folder: string;
+  readonly defaultFolder: string;
+  /** La admin eligió otra carpeta. */
+  readonly customFolder: string | null;
+  /** Aviso del último respaldo (carpeta no disponible, etc.), o null. */
+  readonly warning: string | null;
 }
 
 // ---------------------------------------------------------------- contrato
@@ -677,9 +690,14 @@ export const contract = {
 
   'updates.status': channel<UpdateState>()(Empty),
   'updates.installNow': channel<null>()(Empty),
+  /** La ventana avisa si el diálogo de cobro está abierto (main no reinicia con un cobro abierto). */
+  'updates.chargeOpen': channel<null>()(z.object({ open: z.boolean() })),
 
-  'backup.now': channel<BackupInfo>()(Empty),
-  'backup.list': channel<BackupInfo[]>()(Empty),
+  'backup.status': channel<BackupStatus>()(Empty),
+  'backup.now': channel<BackupStatus>()(Empty),
+  /** Diálogo nativo en main. Devuelve el estado nuevo, o el mismo si se cancela. */
+  'backup.pickFolder': channel<BackupStatus>()(Empty),
+  'backup.useDefaultFolder': channel<BackupStatus>()(Empty),
 
   'cloud.status': channel<CloudStatus>()(Empty),
   'cloud.connect': channel<CloudStatus>()(z.object({
@@ -708,6 +726,7 @@ export type InputArgs<C extends Channel> = Input<C> extends undefined ? [] : [in
 export interface EventPayloads {
   'devices.changed': DevicesStatus;
   'updates.changed': UpdateState;
+  'backup.changed': BackupStatus;
   'session.changed': CurrentOperator | null;
   'cash.changed': CashStatus;
   'cloud.sync': SyncStatus;

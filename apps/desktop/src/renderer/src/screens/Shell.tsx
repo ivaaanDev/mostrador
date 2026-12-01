@@ -13,11 +13,12 @@ import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
 import { Inventario } from './Inventario';
 import { Productos } from './Productos';
+import { Respaldos } from './Respaldos';
 import { Ventas } from './Ventas';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'diagnostico';
+type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'respaldos' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash, sync } = useAppState();
@@ -34,6 +35,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'usuarios', label: 'Usuarios', key: undefined, visible: can(operator, 'admin.usuarios') },
     { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
     { id: 'nube', label: 'Nube', key: undefined, visible: can(operator, 'admin.configuracion') },
+    { id: 'respaldos', label: 'Respaldos', key: undefined, visible: can(operator, 'admin.configuracion') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
@@ -86,7 +88,8 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'usuarios' && can(operator, 'admin.usuarios') ? <Usuarios operator={operator} /> : null}
         {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}
         {view === 'nube' && can(operator, 'admin.configuracion') ? <Nube /> : null}
-        {view === 'diagnostico' ? <Diagnostico operator={operator} /> : null}
+        {view === 'respaldos' && can(operator, 'admin.configuracion') ? <Respaldos /> : null}
+        {view === 'diagnostico' ? <Diagnostico /> : null}
       </main>
 
       <StatusBar>
@@ -117,7 +120,15 @@ function UpdateBadge({ state }: { state: UpdateState }) {
   if (state.kind === 'descargando') return <span className="update-badge">Descargando actualización {state.percent}%</span>;
   if (state.kind !== 'lista') return null;
   const install = () => { call('updates.installNow').catch((err: unknown) => toast.show(errorMessage(err), 'error')); };
+  // Es un aviso en la barra (role=status): no abre ventanas ni toma el foco. Siempre se instala al cerrar Mostrador.
   return (
-    <Button variant="primary" onPress={install}>Actualización disponible: reiniciar</Button>
+    <span className="update-badge" role="status" data-testid="update-badge" title={state.blockedReason ?? undefined}>
+      Actualización disponible: se instalará al cerrar Mostrador
+      {state.blockedReason === null ? (
+        <>{' '}<Button variant="primary" onPress={install}>Reiniciar y actualizar</Button></>
+      ) : (
+        <span className="muted"> · {state.blockedReason}</span>
+      )}
+    </span>
   );
 }

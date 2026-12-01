@@ -9,6 +9,8 @@ export type SettingKey =
   | 'mode'
   | 'scanner_max_gap_ms'
   | 'backup_secondary_dir'
+  /** JSON con el último respaldo (hora, tamaño, archivo, motivo y aviso). */
+  | 'backup_last'
   | 'ticket_activo'
   /** Sesión de la nube cifrada con safeStorage (base64). Nunca en texto plano. */
   | 'cloud_session'

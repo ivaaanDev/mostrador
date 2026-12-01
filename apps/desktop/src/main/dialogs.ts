@@ -41,3 +41,20 @@ export async function showOpenFile(win: BrowserWindow | null, options: { title: 
     if (win) restoreFocus(win);
   }
 }
+
+/**
+ * Diálogo nativo para elegir una carpeta. Devuelve la ruta, o null si se cancela. Regresa el foco siempre.
+ * En pruebas (con POS_DATA_DIR) POS_BACKUP_PICK salta el diálogo.
+ */
+export async function showOpenFolder(win: BrowserWindow | null, options: { title: string }): Promise<string | null> {
+  const forced = process.env['POS_BACKUP_PICK'];
+  if (forced && process.env['POS_DATA_DIR']) return forced;
+  try {
+    const picked = win
+      ? await dialog.showOpenDialog(win, { ...options, properties: ['openDirectory', 'createDirectory'] })
+      : await dialog.showOpenDialog({ ...options, properties: ['openDirectory', 'createDirectory'] });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  } finally {
+    if (win) restoreFocus(win);
+  }
+}

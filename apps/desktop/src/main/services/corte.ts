@@ -66,6 +66,9 @@ export class CorteService {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Se llama después de cerrar la caja (ya confirmado). Lo conecta `createServices` al respaldo automático. */
+  onClosed: (() => void) | null = null;
+
   // ---------------------------------------------------------------- entradas y salidas
 
   entrada(input: MovementInput): CashMovementResult {
@@ -159,6 +162,7 @@ export class CorteService {
 
     this.audit(closeAuditEntry(actor.id, done.updated.id, done.snapshot));
     this.cash.notify();
+    try { this.onClosed?.(); } catch { /* un respaldo nunca deshace ni frena el cierre */ }
 
     const cut = redactCashCut(done.snapshot.cut, can(actor, 'reportes.ver'));
     const printWarning = print

@@ -1,0 +1,107 @@
+name: Release
+
+# Al crear un tag vX.Y.Z (ver README, «Sacar una versión»), arma el instalador de PRODUCCIÓN y lo publica, con latest.yml
+# y el .blockmap, como un Release del repositorio PÚBLICO ivaaanDev/mostrador-versiones (ADR-018). De ahí lo bajan las cajas.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    # Entorno `produccion`: la nube de la clienta y el token que SOLO puede escribir en el repo de versiones.
+    # Alternativa sin entornos (repo privado sin plan que los permita): variables y secreto del repositorio con prefijo
+    # PROD_ (PROD_MAIN_VITE_*, PROD_RELEASES_TOKEN); se quita `environment` y se cambian `vars.X`/`secrets.X` en `env`.
+    environment: produccion
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      MAIN_VITE_SUPABASE_URL: ${{ vars.MAIN_VITE_SUPABASE_URL }}
+      MAIN_VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY }}
+      MAIN_VITE_MONITOR_URL: ${{ vars.MAIN_VITE_MONITOR_URL }}
+      # Token fine-grained con Contents: Read and write SOLO sobre mostrador-versiones. electron-builder lo usa para publicar.
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      # La versión sale de apps/desktop/package.json: el tag tiene que ser la misma. Y no se publica una versión sin nube.
+      - name: Revisar tag, versión y variables
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::El tag ${GITHUB_REF_NAME} no coincide con la versión de apps/desktop/package.json (v${version}). Sube la versión, haz commit y vuelve a crear el tag."
+            exit 1
+          fi
+          for name in MAIN_VITE_SUPABASE_URL MAIN_VITE_SUPABASE_PUBLISHABLE_KEY MAIN_VITE_MONITOR_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Falta la variable ${name} del entorno produccion."
+              exit 1
+            fi
+          done
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Falta el secreto RELEASES_TOKEN del entorno produccion."
+            exit 1
+          fi
+
+      - name: Caché de Electron y electron-builder
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - run: npm ci
+
+      # check y e2e se construyen SIN nube, como en windows.yml: no se publica una versión que no pasó las pruebas.
+      - name: Pruebas (sin nube)
+        env:
+          MAIN_VITE_SUPABASE_URL: ""
+          MAIN_VITE_SUPABASE_PUBLISHABLE_KEY: ""
+          MAIN_VITE_MONITOR_URL: ""
+        run: |
+          npm run check
+          npm run test:e2e
+
+      - name: Subir trazas de las e2e
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results
+          path: test-results/
+          if-no-files-found: ignore
+
+      # Primero se arma SIN publicar y se revisan los fuses y el arranque del .exe: si algo falla, no sale ninguna versión.
+      # Después se arma otra vez, con la misma configuración, y SE PUBLICA en el repo de versiones
+      # (.exe, .blockmap y latest.yml). Costo: unos minutos de más.
+      - name: Instalador de producción (sin publicar)
+        run: npm run dist:win
+
+      - name: Revisar fuses y arranque del .exe
+        run: node scripts/check-fuses.mjs
+
+      - name: Publicar el Release en mostrador-versiones
+        run: npm run dist:release
+
+      - name: Guardar el instalador también aquí
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mostrador-Setup
+          path: |
+            apps/desktop/release/*/*.exe
+            apps/desktop/release/*/latest.yml
+          if-no-files-found: error
