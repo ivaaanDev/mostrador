@@ -1,7 +1,7 @@
 {
   "name": "@pos/desktop",
   "productName": "Mostrador",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "App de caja para Windows: vende sin internet, maneja periféricos y sincroniza con la nube.",
   "author": "A&I Software",
