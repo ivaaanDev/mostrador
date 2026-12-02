@@ -1,7 +1,7 @@
 name: Release
 
 # Al crear un tag vX.Y.Z (ver README, «Sacar una versión»), arma el instalador de PRODUCCIÓN y lo publica, con latest.yml
-# y el .blockmap, como un Release del repositorio PÚBLICO ivaaanDev/mostrador-versiones (ADR-018). De ahí lo bajan las cajas.
+# y el .blockmap (con `gh release create`), como un Release del repositorio PÚBLICO ivaaanDev/mostrador-versiones (ADR-018). De ahí lo bajan las cajas.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -26,7 +26,7 @@ jobs:
       MAIN_VITE_SUPABASE_URL: ${{ vars.MAIN_VITE_SUPABASE_URL }}
       MAIN_VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY }}
       MAIN_VITE_MONITOR_URL: ${{ vars.MAIN_VITE_MONITOR_URL }}
-      # Token fine-grained con Contents: Read and write SOLO sobre mostrador-versiones. electron-builder lo usa para publicar.
+      # Token fine-grained con Contents: Read and write SOLO sobre mostrador-versiones. Lo usa `gh` para publicar el Release.
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
     steps:
       - uses: actions/checkout@v7
@@ -85,17 +85,59 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
-      # Primero se arma SIN publicar y se revisan los fuses y el arranque del .exe: si algo falla, no sale ninguna versión.
-      # Después se arma otra vez, con la misma configuración, y SE PUBLICA en el repo de versiones
-      # (.exe, .blockmap y latest.yml). Costo: unos minutos de más.
+      # Se arma UNA vez y SIN publicar (--publish never). Con el provider github de electron-builder.yml igual genera
+      # latest.yml y el .blockmap. electron-builder NO sube nada: si lo hiciera, crearía el Release en mostrador-versiones
+      # con una etiqueta que apunta a un commit que solo existe en este repo, y GitHub lo rechaza (422 «Published
+      # releases must have a valid tag»). Lo publica el paso de abajo con `gh`, creando la etiqueta en el main de versiones.
       - name: Instalador de producción (sin publicar)
         run: npm run dist:win
 
+      - name: Revisar que salieron el .exe, el .blockmap y latest.yml
+        shell: bash
+        run: |
+          dir="apps/desktop/release/${GITHUB_REF_NAME#v}"
+          for f in "Mostrador-Setup-${GITHUB_REF_NAME#v}.exe" "Mostrador-Setup-${GITHUB_REF_NAME#v}.exe.blockmap" latest.yml; do
+            if [ ! -f "${dir}/${f}" ]; then
+              echo "::error::dist:win no generó ${dir}/${f}. Sin ese archivo las cajas no se actualizan; no se publica nada."
+              exit 1
+            fi
+          done
+          ls -l "${dir}"
+
+      # La revisión de fuses va ANTES de publicar: si algo falla, no sale ninguna versión.
       - name: Revisar fuses y arranque del .exe
         run: node scripts/check-fuses.mjs
 
+      # No se sobrescribe nada: un Release, un borrador o una etiqueta que ya existan en mostrador-versiones (por ejemplo
+      # de un intento a medias) paran el paso. Hay que borrarlos a mano, a propósito (ver README, «Sacar una versión»).
+      - name: Revisar que ${{ github.ref_name }} no exista en mostrador-versiones
+        shell: bash
+        run: |
+          repo=ivaaanDev/mostrador-versiones
+          found=$(gh release list --repo "$repo" --limit 200 --json tagName,isDraft \
+            --jq "[.[] | select(.tagName == \"${GITHUB_REF_NAME}\")] | length")
+          if [ "${found}" != "0" ]; then
+            echo "::error::Ya hay un Release o borrador ${GITHUB_REF_NAME} en ${repo} (quizá de un intento a medias). No se sobrescribe. Bórralo (gh release delete ${GITHUB_REF_NAME} --repo ${repo} --cleanup-tag) y vuelve a correr el workflow."
+            exit 1
+          fi
+          if gh api "repos/${repo}/git/ref/tags/${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "::error::Ya existe la etiqueta ${GITHUB_REF_NAME} en ${repo}. No se sobrescribe. Bórrala (gh api -X DELETE repos/${repo}/git/refs/tags/${GITHUB_REF_NAME}) y vuelve a correr el workflow."
+            exit 1
+          fi
+
+      # La etiqueta se crea en el main de mostrador-versiones (--target main), no apunta a ningún commit de este repo.
       - name: Publicar el Release en mostrador-versiones
-        run: npm run dist:release
+        shell: bash
+        run: |
+          dir="apps/desktop/release/${GITHUB_REF_NAME#v}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "${dir}/Mostrador-Setup-${GITHUB_REF_NAME#v}.exe" \
+            "${dir}/Mostrador-Setup-${GITHUB_REF_NAME#v}.exe.blockmap" \
+            "${dir}/latest.yml" \
+            --repo ivaaanDev/mostrador-versiones \
+            --target main \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "Mostrador ${GITHUB_REF_NAME}. Instalador de Windows y archivos de actualización automática."
 
       - name: Guardar el instalador también aquí
         uses: actions/upload-artifact@v7
