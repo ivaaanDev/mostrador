@@ -18,6 +18,10 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    # Entorno `dev` (ADR-018): sus variables (la nube de desarrollo) pisan a las del repositorio. Los PR y main arman con dev;
+    # el instalador de PRODUCCIÓN solo lo arma release.yml. Si GitHub no permite entornos en el repo, ver el README
+    # («Entornos»): se quita esta línea y se usan las variables del repositorio.
+    environment: dev
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
@@ -49,8 +53,8 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
-      # SOLO el instalador lleva la nube. La URL y la llave PUBLICABLE no son secretas, por eso son variables del
-      # repositorio (vars.*) y no secretos. `check` y las e2e se construyen sin nube, así sus pruebas no cambian.
+      # SOLO el instalador lleva la nube. La URL y la llave PUBLICABLE no son secretas, por eso son variables
+      # (vars.*, las del entorno `dev`) y no secretos. `check` y las e2e se construyen sin nube, así sus pruebas no cambian.
       - name: Instalador de Windows (con nube)
         run: npm run dist:win
         env:
@@ -58,6 +62,10 @@ jobs:
           MAIN_VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.MAIN_VITE_SUPABASE_PUBLISHABLE_KEY }}
           # Dirección del celular (Vercel). Con ella la pestaña Nube dibuja el QR; sin ella, solo el código de la tienda.
           MAIN_VITE_MONITOR_URL: ${{ vars.MAIN_VITE_MONITOR_URL }}
+
+      # Fuses del .exe empaquetado, que no corra como Node con ELECTRON_RUN_AS_NODE=1 y que arranque (ADR-018).
+      - name: Revisar fuses y arranque del .exe
+        run: node scripts/check-fuses.mjs
 
       - name: Subir instalador
         uses: actions/upload-artifact@v7

@@ -34,6 +34,16 @@ function Router() {
   // Un aviso corto de la caja (por ejemplo, una comanda del celular). Es `role=status`: no roba el foco.
   useEffect(() => onEvent('commands.notice', ({ message }) => toast.show(message)), [toast]);
 
+  // Un respaldo automático que cayó en la carpeta por omisión: aviso corto, una vez por respaldo.
+  useEffect(() => {
+    let seen: string | null = null;
+    return onEvent('backup.changed', (status) => {
+      const at = status.last?.createdAt ?? null;
+      if (at !== null && at !== seen && status.warning) toast.show(status.warning, 'error');
+      seen = at;
+    });
+  }, [toast]);
+
   if (!setup.configured) return <Setup />;
   if (!operator) return <Login />;
   if (operator.mustChangePassword) return <CambiarContrasena operator={operator} />;

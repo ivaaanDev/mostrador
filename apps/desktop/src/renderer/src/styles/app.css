@@ -58,7 +58,8 @@ body { overflow: hidden; }
 .topbar-end { display: flex; justify-content: flex-end; align-items: center; gap: var(--pos-space-2); }
 .topbar-end .pos-button[data-variant='ghost'] { color: var(--pos-chrome-ink-2); }
 .topbar-end .pos-button[data-variant='ghost'][data-hovered] { color: #fff; background: rgba(255, 255, 255, 0.08); }
-.update-badge { font-size: var(--pos-text-sm); color: var(--pos-chrome-ink-2); }
+.update-badge { font-size: var(--pos-text-sm); color: var(--pos-chrome-ink-2); display: inline-flex; align-items: center; gap: var(--pos-space-2); }
+.warn-text { color: var(--pos-warn); background: var(--pos-warn-soft); padding: var(--pos-space-2) var(--pos-space-3); border-radius: var(--pos-radius-sm, 6px); }
 
 .content { min-height: 0; overflow: auto; }
 

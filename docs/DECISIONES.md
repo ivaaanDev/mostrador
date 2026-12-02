@@ -144,18 +144,15 @@ Instalación en la tienda:
 ## ADR-007 · Actualizaciones
 
 **Decisión.**
-- **Descarga:** electron-updater descarga en segundo plano y la caja muestra "Actualización disponible: reiniciar".
-- **Instalación:** al cerrar la app o con ese botón. Nunca con una venta en curso: main lo bloquea.
+- **Descarga:** electron-updater busca al arrancar y cada 6 horas, y descarga en segundo plano. La caja muestra «Actualización disponible: se instalará al cerrar Mostrador».
+- **Instalación:** al cerrar la app (`autoInstallOnAppQuit`). «Reiniciar y actualizar» solo aparece si no hay tickets con renglones ni un cobro abierto (`restartBlockReason` en `@pos/core`); main lo decide y vuelve a revisarlo al instalar. Nunca se reinicia sola.
 - **Tipo de instalación:** por usuario, así no pide permisos de administrador.
-- **Servidor** (proveedor `generic`), una de estas:
-  - un repositorio público de GitHub solo con los instaladores (el código sigue privado);
-  - un bucket público en el Supabase del cliente;
-  - Cloudflare R2.
+- **Servidor:** un repositorio público de GitHub solo con las versiones (ver ADR-018). Se descartó el bucket de Supabase y Cloudflare R2.
 - **No** usar un repositorio privado con token dentro de la app. La documentación de electron-updater lo reserva para casos especiales: el token queda expuesto y hay límite de peticiones.
 
 **Consecuencias.**
 - Sin firma de código, Windows SmartScreen advierte en la primera instalación (A&I instala en persona). Si se firma, electron-updater también valida la firma de cada actualización.
-- Las migraciones de la base corren al abrir la versión nueva, con respaldo previo.
+- Las migraciones de la base corren al abrir la versión nueva, con respaldo previo y restauración si fallan (A2).
 
 ---
 
@@ -341,4 +338,45 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - La limpieza de la migración revoca equipos donde hoy hay más de uno activo: la caja revocada pasa a «Reconecta la nube».
 - Queda una carrera mínima (ver `TRAMPAS.md`): la caja vieja pasa la revisión, otra la reemplaza y aplica en local justo entonces. La nube no deja que la vieja marque el comando, así que la nueva lo aplica también.
 - **Fuera de esta decisión:** `cash_sessions` no tiene `device_id`; si la caja reemplazada dejó una caja abierta, el celular puede seguir viéndola como la caja abierta hasta que la nueva abra la suya.
+
+---
+
+## ADR-018 · Instalador (F2): fuses, versiones en un repo público, entornos de GitHub y respaldos externos
+
+**Contexto.** Antes del piloto, la caja se instala en la PC de la clienta, se actualiza sin interrumpir una venta y no debe perder datos si falla el disco.
+
+**Decisión.**
+- **Fuses de Electron**, aplicados al empaquetar con `electronFuses` de electron-builder (que usa `@electron/fuses`): `RunAsNode`, `NODE_OPTIONS` e inspección por línea de comandos apagados; `OnlyLoadAppFromAsar`, validación de integridad del asar y cifrado de cookies encendidos. `scripts/check-fuses.mjs` lo comprueba sobre el `.exe` real en el CI de Windows: lee los 6 fuses, exige que con `ELECTRON_RUN_AS_NODE=1` el `.exe` no ejecute código (y que la app arranque normal), y que arranque y cree su base (better-sqlite3 se carga desde `app.asar.unpacked` con los fuses puestos). Los demás fuses (`LoadBrowserProcessSpecificV8Snapshot`, `GrantFileProtocolExtraPrivileges`) no se tocan: la ventana carga desde `file://`.
+- **Dónde se publican las actualizaciones:** repositorio público `ivaaanDev/mostrador-versiones`, proveedor `github` de electron-updater, un Release por versión con el `.exe`, el `.blockmap` y `latest.yml`. Se eligió sobre un bucket público de Supabase porque no depende del proyecto de Supabase (que pasa de Ivan a la clienta, y una caja instalada no puede cambiar la URL sin una versión puente), es gratis, va por la CDN de GitHub y guarda el historial (sirve para volver a una versión anterior). **Riesgos asumidos:** cualquiera con el enlace descarga el instalador; este trae la URL y la llave publicable de Supabase (no son secretas, las protege RLS) y su código se puede leer del asar. Quien SUBE es el CI, con un token fine-grained que solo escribe en ese repo (secreto del entorno `produccion`); en la caja no hay ningún token.
+- **Release:** `release.yml` se dispara con el tag `vX.Y.Z`, falla si no es igual a la versión de `apps/desktop/package.json` o si falta una variable, corre `check` y las e2e SIN nube, arma sin publicar, revisa los fuses y SOLO ENTONCES arma otra vez con `--publish always`.
+- **Entornos de GitHub:** `dev` (PR y `main`, `windows.yml`) y `produccion` (`release.yml`), cada uno con sus `MAIN_VITE_SUPABASE_URL`, `MAIN_VITE_SUPABASE_PUBLISHABLE_KEY` y `MAIN_VITE_MONITOR_URL`. Alternativa documentada en el README si el repo privado no admite entornos: variables con prefijo `PROD_`.
+- **Respaldos:** automáticos al cerrar el corte (ventana y celular) y una vez por día de negocio (`backupDue`). Siempre con `better-sqlite3 .backup()` a un archivo temporal, verificado con `integrity_check` y renombrado; la copia queda en modo `delete` (un solo archivo). Se copia a una **carpeta fuera de los datos de la app**: la que elija la admin o, por omisión, `Documentos\Mostrador\Respaldos`. Si la elegida no está disponible (no se recrea su ruta), se respalda en la de por omisión y se avisa. Se conservan los últimos 30 por carpeta (`BACKUP_KEEP`) y solo se borran archivos `respaldo-*.db`. Restaurar no va en la app: procedimiento manual en el README (la A2 revisa la base al abrir).
+
+**Consecuencias.**
+- Con los fuses, el `.exe` instalado ya no acepta `--inspect`, `NODE_OPTIONS` ni `ELECTRON_RUN_AS_NODE`. Las e2e usan el Electron de `node_modules`, no el empaquetado, así que no cambian.
+- Sin firma de código, SmartScreen advierte al instalar (README).
+- Las versiones solo se publican con el CI; no hay `latest.yml` hasta el primer tag.
+- El primer instalador con la nube de la clienta debe armarse con el entorno `produccion` (ver «Pendientes de la semana F» en `ESTADO.md`).
+
+---
+
+## ADR-019 · Parches de seguridad de diciembre de 2026
+
+**Contexto.** `npm audit` pasó de 8 a 30 avisos (1 crítico, 4 altos). Solo se suben versiones de **parche o menor dentro del mismo rango**; `AGENTS.md` exige un ADR para cambiar versiones.
+
+**Decisión.**
+
+| Paquete | ¿Llega a la caja o al celular? | Qué se hizo |
+|---|---|---|
+| `electron` 44.5.1 → 44.11.6 (alto) | **Sí, a la caja** | Parche |
+| `zod` 4.6.5 → 4.6.7 (alto) | **Sí, caja y celular** | Parche (`contracts` y `desktop`) |
+| `vite` 7.3.6 → 7.3.8 (alto) | No: es el servidor de desarrollo; el build no lo incluye | Parche |
+| `vitest` 4.1.11 → 4.1.12, `eslint` 10.12 → 10.16, `typescript-eslint` 8.71 → 8.74 | No: desarrollo | Parche (sigue Vitest 4.1, no 5) |
+| `cross-spawn` (crítico), `undici`, `fast-uri`, `serialize-javascript`, `@eslint/config-array`, `@vitest/mocker` | No: transitivas de herramientas | `npm audit fix` sin `--force` |
+| `@electron/fuses` 1.8.0 | No (solo `check-fuses.mjs`) | Dependencia de desarrollo explícita; ya estaba en el lock |
+
+**Quedan 13 avisos moderados**, todos de herramientas que no llegan a la caja ni al celular, y su arreglo exige **bajar** de versión mayor (se descartan):
+- `electron-builder` (`app-builder-lib`, `dmg-builder`, `@electron/universal`, `minimatch`, squirrel): solo al empaquetar; el arreglo es electron-builder 25.
+- `drizzle-kit` (`@esbuild-kit/*`, `esbuild`): solo al generar migraciones; el arreglo es drizzle-kit 0.18.
+- `vite-plugin-pwa` (`workbox-build`, `glob`): solo al armar el service worker del celular; el service worker generado no los incluye. El arreglo es vite-plugin-pwa 1.1.
 

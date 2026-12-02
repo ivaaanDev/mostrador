@@ -4,7 +4,7 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -15,13 +15,15 @@ const IMPORT_FIXTURE = resolve(__dirname, '../packages/core/test/fixtures/muestr
 const EXTRA_ARGS = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : [];
 
 let dataDir: string;
+// Carpeta de respaldos «por omisión» de las pruebas (en la vida real: Documentos\Mostrador\Respaldos). Fuera de los datos.
+let backupDir: string;
 let app: ElectronApplication;
 let page: Page;
 
 const launch = async () => {
   app = await electron.launch({
     args: [...EXTRA_ARGS, APP_DIR],
-    env: { ...process.env, POS_DATA_DIR: dataDir, POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '', POS_IMPORT_FILE: IMPORT_FIXTURE },
+    env: { ...process.env, POS_DATA_DIR: dataDir, POS_BACKUP_DIR: backupDir, POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '', POS_IMPORT_FILE: IMPORT_FIXTURE },
   });
   page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -97,6 +99,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'pos-e2e-'));
+  backupDir = mkdtempSync(join(tmpdir(), 'pos-e2e-respaldos-'));
   await launch();
 });
 
@@ -104,6 +107,7 @@ test.afterAll(async () => {
   await app?.close();
   // Con la app ya cerrada; los reintentos son solo red de seguridad para Windows (antivirus, indexador).
   rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(backupDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 test('configura la tienda con contraseña, inicia el turno y abre la caja con el efectivo inicial', async () => {
@@ -1354,6 +1358,63 @@ test('una sola caja: con la caja cerrada, la admin llega a «Nube» desde «¿Ef
   await page.getByLabel('Efectivo inicial').fill('100');
   await page.getByRole('button', { name: 'Abrir caja' }).click();
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Doña Mary/);
+  await typePassword(ADMIN_PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+});
+
+const backupFiles = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith('respaldo-') && f.endsWith('.db')) : []);
+
+test('respaldos: la admin ve el último respaldo, «Respaldar ahora» crea el archivo, elige otra carpeta y, si desaparece, cae en la de por omisión con aviso', async () => {
+  await page.getByRole('button', { name: 'Respaldos', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Respaldos', exact: true })).toBeVisible();
+  await expect(page.getByTestId('backup-folder')).toContainText(backupDir);
+
+  // «Respaldar ahora» deja un archivo más en la carpeta por omisión y la pantalla muestra la fecha.
+  const before = backupFiles(backupDir).length;
+  await page.getByRole('button', { name: 'Respaldar ahora' }).click();
+  await expect(page.getByText('Respaldo listo.')).toBeVisible();
+  expect(backupFiles(backupDir).length).toBe(before + 1);
+  await expect(page.getByTestId('backup-last')).not.toContainText('Todavía no hay respaldos');
+  await expect(page.getByTestId('backup-last')).toContainText('a mano');
+  await expect(page.getByTestId('backup-warning')).toHaveCount(0);
+
+  // Otra carpeta (una USB): main la elige con POS_BACKUP_PICK, porque Playwright no maneja el diálogo del sistema.
+  const usb = mkdtempSync(join(tmpdir(), 'pos-e2e-usb-'));
+  await app.evaluate((_, folder) => { process.env['POS_BACKUP_PICK'] = folder; }, usb);
+  await page.getByRole('button', { name: 'Cambiar carpeta' }).click();
+  await expect(page.getByTestId('backup-folder')).toContainText(usb);
+  await page.getByRole('button', { name: 'Respaldar ahora' }).click();
+  await expect.poll(() => backupFiles(usb).length).toBe(1);
+  await expect(page.getByTestId('backup-warning')).toHaveCount(0);
+
+  // La USB se desconecta: no se vuelve a crear, el respaldo cae en la carpeta por omisión y la pantalla avisa.
+  const beforeDefault = backupFiles(backupDir).length;
+  rmSync(usb, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await page.getByRole('button', { name: 'Respaldar ahora' }).click();
+  await expect(page.getByTestId('backup-warning')).toContainText('no está disponible');
+  expect(existsSync(usb)).toBe(false);
+  expect(backupFiles(backupDir).length).toBe(beforeDefault + 1);
+  await expect(page.getByTestId('backup-folder')).toContainText(backupDir);
+
+  // Volver a la carpeta por omisión.
+  await page.getByRole('button', { name: 'Usar la carpeta por omisión' }).click();
+  await expect(page.getByRole('button', { name: 'Usar la carpeta por omisión' })).toHaveCount(0);
+});
+
+test('respaldos: el cajero ni ve la pestaña ni llama a sus canales', async () => {
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await pickUser(/Rosa/);
+  await typePassword('clave-rosa-1');
+  await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Respaldos', exact: true })).toHaveCount(0);
+  for (const channel of ['backup.status', 'backup.now', 'backup.pickFolder', 'backup.useDefaultFolder'] as const) {
+    expect(await invoke(channel)).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
+  }
+  // Sin actualización descargada, instalar no hace nada y no pasa por el permiso de admin.
+  expect(await invoke('updates.installNow')).toMatchObject({ ok: false, error: { code: 'CONFLICTO' } });
+
   await page.getByRole('button', { name: 'Cambiar usuario' }).click();
   await pickUser(/Doña Mary/);
   await typePassword(ADMIN_PASSWORD);

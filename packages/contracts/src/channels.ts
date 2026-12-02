@@ -64,8 +64,11 @@ export const CHANNELS = [
   'devices.reportTestScan',
   'updates.status',
   'updates.installNow',
+  'updates.chargeOpen',
+  'backup.status',
   'backup.now',
-  'backup.list',
+  'backup.pickFolder',
+  'backup.useDefaultFolder',
   'cloud.status',
   'cloud.connect',
   'cloud.disconnect',
@@ -79,7 +82,7 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'cloud.sync', 'shortcut', 'commands.notice'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'cloud.sync', 'shortcut', 'commands.notice', 'backup.changed'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

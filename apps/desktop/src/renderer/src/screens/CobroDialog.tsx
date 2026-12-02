@@ -41,6 +41,12 @@ export function CobroDialog({ ticketId, totalCents, onClose, onDone }: {
     return () => holdCash(false);
   }, [holdCash]);
 
+  // Main no reinicia para actualizar con un cobro abierto.
+  useEffect(() => {
+    call('updates.chargeOpen', { open: true }).catch(() => undefined);
+    return () => { call('updates.chargeOpen', { open: false }).catch(() => undefined); };
+  }, []);
+
   const { dueCents } = amountDueCents(totalCents);
   const paid = parsePesos(paidText);
   const enough = paid !== null && canPay(dueCents, paid);

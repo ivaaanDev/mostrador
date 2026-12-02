@@ -6,6 +6,8 @@ export interface AppPaths {
   readonly data: string;
   readonly database: string;
   readonly backups: string;
+  /** Carpeta externa de respaldos por omisión: fuera de los datos de la app (Documentos\Mostrador\Respaldos). */
+  readonly externalBackups: string;
   /** Migraciones de drizzle. Dentro del .asar en la app instalada (fs puede leerlo). */
   readonly migrations: string;
 }
@@ -28,6 +30,16 @@ export function resolvePaths(): AppPaths {
     data,
     database: join(data, 'datos', 'tienda.db'),
     backups: join(data, 'respaldos'),
+    externalBackups: externalBackupsDir(data),
     migrations: join(app.getAppPath(), 'drizzle'),
   };
+}
+
+/**
+ * Documentos\Mostrador\Respaldos. En desarrollo y en las pruebas no se ensucia Documentos: POS_BACKUP_DIR, o una
+ * carpeta hermana de los datos (nunca dentro de ellos).
+ */
+function externalBackupsDir(data: string): string {
+  if (!app.isPackaged) return process.env['POS_BACKUP_DIR'] || `${data} (respaldos externos)`;
+  return join(app.getPath('documents'), 'Mostrador', 'Respaldos');
 }
