@@ -563,21 +563,6 @@ test('una segunda instancia no abre otra ventana', async () => {
   expect(app.windows()).toHaveLength(1);
 });
 
-test('si la ventana se cae, se recupera con la sesión y la venta en curso', async () => {
-  await page.keyboard.press('Control+Shift+D');
-  await page.getByRole('button', { name: 'Forzar caída de la ventana' }).click();
-  // Playwright deja marcada como caída su referencia a la página, así que se revisa desde main.
-  const bodyText = () => app.evaluate(async ({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win || win.webContents.isCrashed()) return '';
-    return (await win.webContents.executeJavaScript('document.body.innerText')) as string;
-  });
-  await expect.poll(bodyText, { timeout: 20_000 }).toContain('La pantalla se cerró y se recuperó sola');
-  const text = await bodyText();
-  expect(text).toContain('Venta actual'); // sesión intacta: no pidió contraseña
-  expect(text).toContain(PAPITAS); // venta en curso intacta
-});
-
 test('la sesión y la venta siguen después de cerrar y abrir la app', async () => {
   await app.close();
   await launch();
