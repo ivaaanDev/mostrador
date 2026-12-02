@@ -1,4 +1,4 @@
-// Revisa el .exe EMPAQUETADO (CI de Windows, después de `dist:win` o `dist:release`). ADR-018.
+// Revisa el .exe EMPAQUETADO (CI de Windows, después de `dist:win`). ADR-018.
 //
 //   node scripts/check-fuses.mjs [ruta-al-Mostrador.exe]   revisa fuses, que no corra como Node y que arranque
 //   node scripts/check-fuses.mjs <ruta> --only-fuses       solo lee los fuses (corre en cualquier sistema)

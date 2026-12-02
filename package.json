@@ -21,8 +21,7 @@
     "test:e2e": "install-electron && npm run build -w @pos/desktop && playwright test",
     "lint": "eslint .",
     "check": "npm run lint && npm run typecheck && npm run test",
-    "dist:win": "npm run dist:win -w @pos/desktop",
-    "dist:release": "npm run dist:release -w @pos/desktop"
+    "dist:win": "npm run dist:win -w @pos/desktop"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -51,7 +51,6 @@ npm run dev:monitor    # http://localhost:5174
 | `npm run test:e2e` | Compila la caja y corre las pruebas de punta a punta |
 | `npm run build` | Compila caja y monitor |
 | `npm run dist:win` | Genera el instalador `Mostrador-Setup-<versión>.exe` (solo Windows, sin publicar) |
-| `npm run dist:release` | Igual, pero lo **publica** en `mostrador-versiones`. Solo lo corre el CI (`release.yml`) |
 | `node scripts/check-fuses.mjs` | Revisa el `.exe` empaquetado: fuses, que no corra como Node y que arranque |
 | `npm run db:generate -w @pos/desktop` | Genera una migración después de editar `schema.ts` |
 
@@ -122,7 +121,7 @@ git tag v0.2.0 && git push origin v0.2.0
 
 (Cambia `0.2.0` por la versión que sigue. Si `main` está protegida, el commit va por un PR y el tag se crea después de mezclarlo.)
 
-Al subir el tag corre `.github/workflows/release.yml`: pasa `check` y las e2e, arma el instalador con el entorno `produccion`, revisa los fuses y que el `.exe` arranque, y lo publica. Para ver que quedó publicado:
+Al subir el tag corre `.github/workflows/release.yml`: pasa `check` y las e2e, arma el instalador con el entorno `produccion` (una sola vez, sin publicar), revisa que existan el `.exe`, el `.blockmap` y `latest.yml`, revisa los fuses y que el `.exe` arranque, y solo entonces lo publica con `gh release create ... --target main` en `mostrador-versiones`. La etiqueta `vX.Y.Z` se crea en el `main` de ese repo (no apunta a ningún commit de este). Para ver que quedó publicado:
 
 ```bash
 gh run watch -R ivaaanDev/mostrador                 # o la pestaña Actions del repo
@@ -132,6 +131,15 @@ gh release view v0.2.0 -R ivaaanDev/mostrador-versiones
 La lista debe traer `Mostrador-Setup-0.2.0.exe`, `Mostrador-Setup-0.2.0.exe.blockmap` y `latest.yml`. También se ve en https://github.com/ivaaanDev/mostrador-versiones/releases. Una caja instalada se actualiza sola en cuanto ve ese `latest.yml` (en 6 horas como máximo, o al abrirla).
 
 Si el CI falla, **no se publicó nada**: la revisión de fuses va antes de publicar. Corrige, borra el tag (`git push origin :refs/tags/v0.2.0` y `git tag -d v0.2.0`) y vuelve a crearlo.
+
+**Si ya existe un Release o borrador de esa versión en `mostrador-versiones`** (por ejemplo, de un intento a medias), el workflow se detiene con un mensaje claro y no sobrescribe nada. Bórralo a propósito y vuelve a correr el workflow:
+
+```bash
+gh release list -R ivaaanDev/mostrador-versiones
+gh release delete v0.2.0 -R ivaaanDev/mostrador-versiones --cleanup-tag
+```
+
+(`--cleanup-tag` también borra la etiqueta. Si solo quedó la etiqueta: `gh api -X DELETE repos/ivaaanDev/mostrador-versiones/git/refs/tags/v0.2.0`.)
 
 ### Entornos de GitHub (dev y producción)
 
