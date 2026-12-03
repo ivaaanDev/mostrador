@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileStamp } from '../db';
 import { BackupService } from './backup';
 import { createSettings, type Settings } from './settings';
 import { openTestDb, removeDir, type TestDb } from './test-db';
@@ -75,7 +76,13 @@ describe('BackupService', () => {
     writeFileSync(join(external, 'notas.txt'), 'mía');
     mkdirSync(join(t.root, 'datos-respaldos'), { recursive: true });
     writeFileSync(join(t.root, 'datos-respaldos', 'antes-de-actualizar-2026.db'), 'x');
-    for (let i = 0; i < 35; i += 1) await svc.now('auto');
+    // 29 respaldos «anteriores» ya en las carpetas (la rotación solo mira el nombre) y 6 de verdad: 35 en total.
+    for (let i = 0; i < 29; i += 1) {
+      const name = `respaldo-${fileStamp(new Date(clock * 1000))}-auto.db`;
+      clock += 2;
+      for (const dir of [external, join(t.root, 'datos-respaldos')]) writeFileSync(join(dir, name), 'anterior');
+    }
+    for (let i = 0; i < 6; i += 1) await svc.now('auto');
     for (const dir of [external, join(t.root, 'datos-respaldos')]) {
       const kept = backups(dir).sort();
       expect(kept).toHaveLength(30);

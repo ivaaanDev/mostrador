@@ -77,8 +77,14 @@ jobs:
           npm run check
           npm run test:e2e
 
+      # Lista en el resumen del job las e2e que fallaron o que solo pasaron al reintentar (flaky).
+      - name: Resumen de las e2e
+        id: e2e
+        if: ${{ !cancelled() }}
+        run: node scripts/e2e-summary.mjs
+
       - name: Subir trazas de las e2e
-        if: failure()
+        if: ${{ !cancelled() && (failure() || steps.e2e.outputs.flaky == 'true') }}
         uses: actions/upload-artifact@v7
         with:
           name: e2e-test-results

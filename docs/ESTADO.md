@@ -261,7 +261,9 @@ Rama `fix/e2e-caida`, sin mezclar. La app no cambió: main sigue vivo tras la ca
 - En Fedora con `xvfb-run -a`: 20 de 20. Quitando a propósito la recarga en `window.ts`, falla.
 - **Segunda prueba inestable (reintento 46940118039):** «un tropiezo a media lectura en "Descripción"» recibió «Sabritas75»: los viajes de Playwright se sumaron a la pausa de 60 ms y pasó de los 300 ms que tolera el escáner. Las pruebas que dependen de que no pase cierto tiempo entre teclas usan `typeTimed` (teclea desde main con tiempos fijos); se quitó el helper `scan`. En la del cambio de foco, la ventana mueve el foco al soltar la sexta tecla. La app y sus umbrales no cambiaron.
 - En Fedora, con la CPU saturada (24 procesos en 12 núcleos): la suite completa, 3 veces seguidas, 50 de 50. El exceso medido sobre la pausa pedida fue de menos de 8 ms. Quitando a propósito la cadena de fotos o el rescate al cambiar el foco, sus pruebas fallan.
-- Falta: verla en el CI de Windows; mezclar a `main`.
+- **Unitaria inestable (47019003561):** «conserva los últimos 30…» pasó de los 5 s de Vitest en Windows. `apps/desktop/vitest.config.ts` da 30 s a pruebas y preparación; `openTestDb` copia una base ya migrada y reutiliza el hash de las contraseñas de prueba; la de rotación pone 29 respaldos anteriores como archivos y hace 6 de verdad (mismas comprobaciones). Umbrales de rendimiento sin cambio. En Fedora, el tiempo sumado de las pruebas de la caja bajó de 81 s a 34 s.
+- **Reintento y flaky:** en CI las e2e tienen un reintento; `windows.yml` y `release.yml` escriben en el resumen del job las flaky y las que fallaron (`scripts/e2e-summary.mjs`) y suben las trazas también si hubo flaky.
+- Falta: ver estos cambios en el CI de Windows; mezclar a `main`.
 
 ## Siguiente
 
