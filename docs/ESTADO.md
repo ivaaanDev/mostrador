@@ -259,6 +259,8 @@ Rama `fix/e2e-caida`, sin mezclar. La app no cambió: main sigue vivo tras la ca
 - **Fedora (siempre):** la prueba mandaba `executeJavaScript` a la ventana mientras se caía (en Linux tarda más de un segundo) y esa llamada no responde nunca.
 - La prueba pasó a `e2e/ventana-caida.spec.ts`, con su app y su base. Desde la caída no usa `page`, va sin traza y espera `render-process-gone` y luego `did-finish-load` en main. Además de lo de antes, compara renglones, cantidades y total, y que el proceso de la ventana sea otro.
 - En Fedora con `xvfb-run -a`: 20 de 20. Quitando a propósito la recarga en `window.ts`, falla.
+- **Segunda prueba inestable (reintento 46940118039):** «un tropiezo a media lectura en "Descripción"» recibió «Sabritas75»: los viajes de Playwright se sumaron a la pausa de 60 ms y pasó de los 300 ms que tolera el escáner. Las pruebas que dependen de que no pase cierto tiempo entre teclas usan `typeTimed` (teclea desde main con tiempos fijos); se quitó el helper `scan`. En la del cambio de foco, la ventana mueve el foco al soltar la sexta tecla. La app y sus umbrales no cambiaron.
+- En Fedora, con la CPU saturada (24 procesos en 12 núcleos): la suite completa, 3 veces seguidas, 50 de 50. El exceso medido sobre la pausa pedida fue de menos de 8 ms. Quitando a propósito la cadena de fotos o el rescate al cambiar el foco, sus pruebas fallan.
 - Falta: verla en el CI de Windows; mezclar a `main`.
 
 ## Siguiente

@@ -30,19 +30,10 @@ const launch = async () => {
 };
 
 /**
- * Teclea como un escáner con un viaje de Playwright por tecla: queda expuesto a un tropiezo del equipo en cualquier punto.
- * Solo para las pruebas que dependen de ese tiempo (foco que llega a media lectura); las demás usan `scanWhole`.
- */
-const scan = async (code: string) => {
-  await page.keyboard.type(code, { delay: 4 });
-  await page.keyboard.press('Enter');
-};
-
-/**
  * Lectura de escáner de una sola tanda: main encola todas las teclas de golpe, sin viaje de ida y vuelta por tecla.
- * `scan` (Playwright) manda cada tecla por separado; si el equipo se traba justo después de la primera, esa tecla
+ * El teclado de Playwright manda cada tecla por separado; si el equipo se traba justo después de la primera, esa tecla
  * parece de una persona y se cuela en el campo (visto en el CI de Windows: «0.5» + «7» = «0.57»).
- * Úsala cuando la prueba no es sobre los tropiezos del escáner sino sobre lo que pasa con una lectura completa.
+ * Úsala cuando lo que importa es lo que pasa con una lectura completa; si la prueba pide tiempos entre teclas, `typeTimed`.
  */
 const scanWhole = async (code: string) => {
   await app.evaluate(({ BrowserWindow }, text) => {
@@ -56,6 +47,40 @@ const scanWhole = async (code: string) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
     wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
   }, code);
+};
+
+/** Una tecla (un carácter o 'Enter') y los ms que deben pasar desde la anterior. En la primera no hay espera. */
+interface TimedKey { key: string; waitMs: number }
+
+/** Las teclas de `text`, separadas `waitMs` entre sí; la primera espera `firstWaitMs` desde lo que vaya antes. */
+const timed = (text: string, waitMs: number, firstWaitMs = waitMs): TimedKey[] =>
+  text.split('').map((key, i) => ({ key, waitMs: i === 0 ? firstWaitMs : waitMs }));
+const enter = (waitMs: number): TimedKey => ({ key: 'Enter', waitMs });
+
+/**
+ * Teclea desde main una secuencia con sus tiempos. Con el teclado de Playwright cada tecla es un viaje de ida y vuelta,
+ * y en un equipo lento ese retraso se suma a la pausa que la prueba quiere simular (visto en el CI de Windows: una pausa
+ * de 60 ms pasó de los 300 que tolera el escáner). Toda prueba que necesite que NO pase cierto tiempo entre teclas va aquí.
+ * La espera se mide desde la tecla anterior ya enviada, así nunca queda más corta, y no bloquea main: mientras tanto
+ * sigue atendiendo a la ventana.
+ */
+const typeTimed = async (keys: TimedKey[]) => {
+  await app.evaluate(async ({ BrowserWindow }, sequence) => {
+    const wc = BrowserWindow.getAllWindows()[0]!.webContents;
+    let sentAt = -Infinity;
+    for (const { key, waitMs } of sequence) {
+      const due = sentAt + waitMs;
+      // El temporizador se queda corto a propósito: puede dispararse tarde. Lo que falta se vigila vuelta por vuelta.
+      const coarse = due - performance.now() - 20;
+      if (coarse > 0) await new Promise((r) => setTimeout(r, coarse));
+      while (performance.now() < due) await new Promise((r) => setImmediate(r));
+      sentAt = performance.now();
+      wc.sendInputEvent({ type: 'keyDown', keyCode: key });
+      // El «char» de Enter es el que envía un formulario, como con un teclado real.
+      wc.sendInputEvent({ type: 'char', keyCode: key === 'Enter' ? '\r' : key });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: key });
+    }
+  }, keys);
 };
 
 /** Pulsa una tecla como el sistema operativo: por main, pasando por before-input-event (el teclado de Playwright no). */
@@ -138,8 +163,7 @@ test('un código de barras en la contraseña no cuenta como intento; una contras
   await expect(page.getByText('Hola, Doña Mary. Escribe tu contraseña.')).toBeVisible();
 
   // Lector: 13 dígitos a 4 ms y Enter. No llega a main: el campo se limpia y avisa.
-  await page.keyboard.type('7501055300846', { delay: 4 });
-  await page.keyboard.press('Enter');
+  await typeTimed([...timed('7501055300846', 4), enter(4)]);
   await expect(page.getByRole('status').filter({ hasText: 'código de barras' })).toBeVisible();
   await expect(page.getByLabel('Contraseña')).toHaveValue('');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -149,8 +173,7 @@ test('un código de barras en la contraseña no cuenta como intento; una contras
   await expect(page.getByRole('alert')).toContainText('Te quedan 4 intentos.');
 
   // Seis caracteres tecleados muy rápido son una contraseña, no un lector: sí se envía.
-  await page.keyboard.type('abc123', { delay: 4 });
-  await page.keyboard.press('Enter');
+  await typeTimed([...timed('abc123', 4), enter(4)]);
   await expect(page.getByRole('alert')).toContainText('Te quedan 3 intentos.');
 
   // Con caja ya abierta, entra directo: no vuelve a preguntar el efectivo inicial.
@@ -419,11 +442,13 @@ test('en Productos, un tropiezo a media lectura en "Descripción" tampoco ensuci
   const descripcion = page.getByLabel('Descripción');
   await descripcion.fill('');
   await descripcion.click();
-  await page.keyboard.type('Sabritas', { delay: 90 });
-  // El sistema se traba 60 ms después del segundo dígito (más que el umbral de 40 ms).
-  await page.keyboard.type('75', { delay: 4 });
-  await page.waitForTimeout(60);
-  await scanWhole('01011123599');
+  // Una persona escribe y luego llega la lectura, que se traba 60 ms tras el segundo dígito (más que el umbral de 40 ms).
+  await typeTimed([
+    ...timed('Sabritas', 90),
+    ...timed('75', 4, 90),
+    ...timed('01011123599', 0, 60),
+    enter(0),
+  ]);
   await expect(descripcion).toHaveValue('Sabritas');
   await expect(page.getByRole('list', { name: 'Códigos del producto' })).toContainText('7501011123599');
   await page.getByRole('button', { name: 'Cancelar' }).click();
@@ -823,7 +848,7 @@ test('una lectura justo después de volver a Venta no se pierde, aunque la panta
     await page.getByRole('button', { name: /Bitácora/ }).click();
     await expect(page.getByRole('heading', { name: 'Escaneado y no cobrado' })).toBeVisible();
     await page.getByRole('button', { name: /^Ventas(?! del)/ }).click();
-    await scan(PAPITAS); // sin esperar a que Venta termine de cargar ni de enfocar el buscador
+    await typeTimed([...timed(PAPITAS, 4), enter(4)]); // sin esperar a que Venta termine de cargar ni de enfocar el buscador
     await expect.poll(async () => {
       const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ qty: number }> } } };
       return r.data.active.lines[0]?.qty ?? 0;
@@ -843,11 +868,17 @@ test('si el foco pasa al buscador a media lectura, la lectura entera se agrega y
     other.setAttribute('aria-label', 'Otro campo');
     document.body.append(other);
     other.focus();
+    // La propia ventana cambia el foco al soltar la sexta tecla: cae justo a la mitad sin depender de lo que tarde la prueba.
+    let released = 0;
+    const takeFocus = () => {
+      if (++released < 6) return;
+      window.removeEventListener('keyup', takeFocus);
+      document.querySelector<HTMLInputElement>('input[data-scan="field"]')?.focus();
+    };
+    window.addEventListener('keyup', takeFocus);
   });
-  await page.keyboard.type(PAPITAS.slice(0, 6), { delay: 4 });
-  await page.getByLabel(BUSCAR).focus();
-  await page.keyboard.type(PAPITAS.slice(6), { delay: 4 });
-  await page.keyboard.press('Enter');
+  await typeTimed([...timed(PAPITAS, 4), enter(4)]);
+  await expect(page.getByLabel(BUSCAR)).toBeFocused(); // el cambio de foco sí ocurrió
   await expect.poll(async () => {
     const r = (await invoke('ticket.get')) as { data: { active: { lines: Array<{ code: string | null; qty: number }> } } };
     return r.data.active.lines.map((l) => `${l.code}×${l.qty}`);
