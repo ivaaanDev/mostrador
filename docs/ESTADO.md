@@ -251,6 +251,20 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
     5. Si GitHub no deja crear entornos: la opción `PROD_` (README).
   - Falta además: el CI de Windows (fuses y arranque del `.exe`); probar a mano la pestaña Respaldos con una USB real; el primer tag (`v0.1.0` o el que sigue) para publicar el primer Release; mezclar a `main`.
 
+## fix/e2e-caida · La e2e de la ventana caída
+
+Rama `fix/e2e-caida`, sin mezclar. La app no cambió: main sigue vivo tras la caída, recarga la ventana y se recuperan la sesión y la venta.
+
+- **Windows (al azar, corrida 46932026988):** la ventana se caía con una orden de Playwright pendiente; Playwright lanza entonces «Target crashed» fuera de la prueba y cierra la app. Reproducido en Fedora dejando una orden pendiente a propósito.
+- **Fedora (siempre):** la prueba mandaba `executeJavaScript` a la ventana mientras se caía (en Linux tarda más de un segundo) y esa llamada no responde nunca.
+- La prueba pasó a `e2e/ventana-caida.spec.ts`, con su app y su base. Desde la caída no usa `page`, va sin traza y espera `render-process-gone` y luego `did-finish-load` en main. Además de lo de antes, compara renglones, cantidades y total, y que el proceso de la ventana sea otro.
+- En Fedora con `xvfb-run -a`: 20 de 20. Quitando a propósito la recarga en `window.ts`, falla.
+- **Segunda prueba inestable (reintento 46940118039):** «un tropiezo a media lectura en "Descripción"» recibió «Sabritas75»: los viajes de Playwright se sumaron a la pausa de 60 ms y pasó de los 300 ms que tolera el escáner. Las pruebas que dependen de que no pase cierto tiempo entre teclas usan `typeTimed` (teclea desde main con tiempos fijos); se quitó el helper `scan`. En la del cambio de foco, la ventana mueve el foco al soltar la sexta tecla. La app y sus umbrales no cambiaron.
+- En Fedora, con la CPU saturada (24 procesos en 12 núcleos): la suite completa, 3 veces seguidas, 50 de 50. El exceso medido sobre la pausa pedida fue de menos de 8 ms. Quitando a propósito la cadena de fotos o el rescate al cambiar el foco, sus pruebas fallan.
+- **Unitaria inestable (47019003561):** «conserva los últimos 30…» pasó de los 5 s de Vitest en Windows. `apps/desktop/vitest.config.ts` da 30 s a pruebas y preparación; `openTestDb` copia una base ya migrada y reutiliza el hash de las contraseñas de prueba; la de rotación pone 29 respaldos anteriores como archivos y hace 6 de verdad (mismas comprobaciones). Umbrales de rendimiento sin cambio. En Fedora, el tiempo sumado de las pruebas de la caja bajó de 81 s a 34 s.
+- **Reintento y flaky:** en CI las e2e tienen un reintento; `windows.yml` y `release.yml` escriben en el resumen del job las flaky y las que fallaron (`scripts/e2e-summary.mjs`) y suben las trazas también si hubo flaky.
+- Falta: ver estos cambios en el CI de Windows; mezclar a `main`.
+
 ## Siguiente
 
 Lo que siga en `docs/PLAN.md` (la semana F). Pendientes de la clienta: el redondeo (hoy 0), el tope de salidas y el fondo de caja y turnos.
@@ -306,8 +320,7 @@ Lo que siga en `docs/PLAN.md` (la semana F). Pendientes de la clienta: el redond
   - E2e «con un diálogo de la venta abierto…»: el helper `scan` manda una tecla por viaje de Playwright y un tropiezo tras el primer dígito lo dejaba en el campo («0.57»). Reproducido a propósito. Las e2e usan `scanWhole` (todas las teclas de golpe desde main); `scan` queda solo para la prueba que depende del foco que llega a media lectura. Ver `TRAMPAS.md`.
   - **Regla nueva:** después de mezclar a `main` se revisa también el CI de `main`, no solo el de la rama.
 
-- La e2e «si la ventana se cae, se recupera con la sesión y la venta en curso» falla también en `main` cuando se corre sin `xvfb-run` (comprobado en A2). Confirmado en A3 con `xvfb-run -a`: también falla en `main`. En B1 sigue fallando igual con `xvfb-run -a` (no se volvió a correr en `main`); como las pruebas son en serie, las que vienen después no se ejecutan, así que en B1 se corrieron con `--grep-invert "si la ventana se cae"`: las otras 15 pasan.
-- La e2e «si la ventana se cae, se recupera…» falla en Fedora como usuario normal (con o sin `xvfb-run`) y pasa en el CI de Windows. Sospecha: sandbox de Chromium. Revisar en otra tarea.
+- **Resuelto (`fix/e2e-caida`):** la e2e «si la ventana se cae…» que fallaba al azar en Windows y siempre en Fedora. Era la prueba, no la app, y no era el sandbox (Playwright ya agrega `--no-sandbox` en Linux). Ver «`fix/e2e-caida`» y `TRAMPAS.md`.
 - `engines` del `package.json` raíz dice `node >=22.12`, pero `AGENTS.md` fija Node 24. El CI usa `.node-version` (24). Pendiente decidir si se sube `engines`.
 - La e2e «en inventario escanear en Nombre no ensucia el campo» falló en el CI de Windows (`Sabritas7501`) y no se reproduce en Fedora, ni con la CPU saturada. Causa: el sistema se trababa más de `maxGapMs` a media lectura y el detector la partía en dos. Mitigado en A3 (detector tolera tropiezos de hasta 300 ms y encadena las fotos); otra e2e provoca el tropiezo a propósito. Con la CPU saturada aún falló 1 de 30 por una pausa mayor que 300 ms. Vigilar el CI.
 - Obsoleto desde B1: el inicio de sesión ya no usa `PinPad`. El enrutador del escáner sigue sin intervenir en contraseñas ni en `data-scan="off"`; en Login, `isPasswordScan` decide si lo escrito fue un lector.

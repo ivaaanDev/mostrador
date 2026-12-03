@@ -1,6 +1,6 @@
 // Ayudas para las pruebas de los servicios: una base real en una carpeta temporal, con las migraciones de verdad.
 
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,14 +29,35 @@ export const removeDir = (dir: string): void => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 };
 
+let template: Buffer | null = null;
+
+/**
+ * Una base ya migrada, hecha una sola vez por archivo de pruebas. Copiarla es mucho más barato que repetir todas las
+ * migraciones en disco antes de cada prueba (en el runner de Windows se nota). Las pruebas de migraciones no pasan por aquí.
+ */
+function migratedTemplate(): Buffer {
+  if (template) return template;
+  const root = makeTestRoot();
+  try {
+    const file = join(root, 'tienda.db');
+    openDatabase(file, MIGRATIONS, join(root, 'respaldos')).sqlite.close(); // al cerrar, el WAL queda dentro del archivo
+    template = readFileSync(file);
+  } finally {
+    removeDir(root);
+  }
+  return template;
+}
+
 /**
  * Abre una base real en `root` (una carpeta nueva si no se da). `cleanup()` cierra la conexión y borra la carpeta.
  * Si abrir falla, la carpeta se borra aquí mismo: quien llama no recibe nada que limpiar.
  */
 export function openTestDb(migrations = MIGRATIONS, root = makeTestRoot()): TestDb {
   let opened: OpenedDatabase;
+  const file = join(root, 'tienda.db');
   try {
-    opened = openDatabase(join(root, 'tienda.db'), migrations, join(root, 'respaldos'));
+    if (migrations === MIGRATIONS && !existsSync(file)) writeFileSync(file, migratedTemplate());
+    opened = openDatabase(file, migrations, join(root, 'respaldos'));
   } catch (err) {
     removeDir(root);
     throw err;
@@ -68,6 +89,14 @@ export function migrationsUpTo(count: number, root: string): string {
 
 let counter = 0;
 
+/** scrypt es lento a propósito: la misma contraseña de prueba se calcula una sola vez. */
+const hashes = new Map<string, Promise<string>>();
+const testHash = (password: string): Promise<string> => {
+  let hash = hashes.get(password);
+  if (!hash) hashes.set(password, (hash = hashPassword(password)));
+  return hash;
+};
+
 export async function seedOperator(
   db: OpenedDatabase['db'],
   input: { name?: string; role?: 'admin' | 'cajero'; password?: string; permissions?: string[]; active?: boolean } = {},
@@ -77,7 +106,7 @@ export async function seedOperator(
     id: crypto.randomUUID(),
     name: input.name ?? `Usuario ${++counter}`,
     role: input.role ?? 'cajero',
-    passwordHash: await hashPassword(input.password ?? 'clave-segura-1'),
+    passwordHash: await testHash(input.password ?? 'clave-segura-1'),
     permissions: input.permissions ?? [],
     active: input.active ?? true,
     createdAt: at,
