@@ -33,6 +33,7 @@ export const SHORTCUTS = {
     cambiarTicket: { key: 'F5', label: 'Cambiar de ticket' },
     pendiente: { key: 'F6', label: 'Pendiente' },
     cobrar: { key: 'F12', label: 'Cobrar' },
+    reimprimirUltimo: { key: 'F9', label: 'Reimprimir último ticket' },
     // «+» lo confirmó la clienta. «−» es una propuesta mientras ella no diga cómo resta cantidad:
     // cambiar la tecla es cambiar esta línea (ver `Venta.tsx`, `decrementSelected`).
     sumarUno: { key: '+', label: 'Sumar uno' },

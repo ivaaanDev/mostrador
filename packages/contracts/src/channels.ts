@@ -57,6 +57,7 @@ export const CHANNELS = [
   'sales.list',
   'sales.detail',
   'sales.reprint',
+  'sales.reprintLast',
   'sales.return',
   'sales.cancel',
   'bitacora.report',
@@ -69,6 +70,11 @@ export const CHANNELS = [
   'backup.now',
   'backup.pickFolder',
   'backup.useDefaultFolder',
+  'printing.settings',
+  'printing.printers',
+  'printing.save',
+  'printing.preview',
+  'printing.test',
   'cloud.status',
   'cloud.connect',
   'cloud.disconnect',
@@ -82,7 +88,7 @@ export const CHANNELS = [
 
 export type Channel = (typeof CHANNELS)[number];
 
-export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'cloud.sync', 'shortcut', 'commands.notice', 'backup.changed'] as const;
+export const EVENTS = ['devices.changed', 'updates.changed', 'session.changed', 'cash.changed', 'ticket.changed', 'cloud.sync', 'shortcut', 'commands.notice', 'backup.changed', 'print.failed'] as const;
 
 export type EventName = (typeof EVENTS)[number];
 

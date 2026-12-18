@@ -5,7 +5,7 @@ import { can as canDo, type Permission } from '@pos/core';
 import type { EventName, EventPayload, SetupStatus } from '@pos/contracts';
 import type { Db } from '../db';
 import { DeviceManager } from '../devices/manager';
-import { NullPrinter } from '../devices/printer';
+import type { PrintDriver } from '../devices/print-driver';
 import { PosError } from '../errors';
 import type { Logger } from '../log';
 import { Updater } from '../updater';
@@ -21,6 +21,7 @@ import { CommandsService, type CommandsTransport } from './commands';
 import { CorteService } from './corte';
 import { ImportService } from './import';
 import { InventoryService } from './inventory';
+import { PrintingService } from './printing';
 import { SalesService } from './sales';
 import { createSettings, type Settings } from './settings';
 import { createLocalStore, setupStatus } from './setup';
@@ -47,6 +48,7 @@ export interface AppServices {
   readonly corte: CorteService;
   readonly ventas: VentasService;
   readonly devices: DeviceManager;
+  readonly printing: PrintingService;
   readonly updater: Updater;
   readonly backup: BackupService;
   readonly cloud: CloudService;
@@ -71,6 +73,8 @@ export function createServices(deps: {
   dataDir: string;
   log: Logger;
   emit: Emit;
+  /** Quien habla con el sistema de impresión (en las e2e, uno falso). */
+  printDriver: PrintDriver;
   /** La nube: `api` es null si esta versión no la trae configurada. Sin `vault`, no se puede conectar. */
   cloud?: {
     api: CloudApi | null;
@@ -92,15 +96,19 @@ export function createServices(deps: {
   const inventoryImport = new ImportService(deps.db, catalog, audit, auth);
   const inventory = new InventoryService(deps.db, audit, auth, catalog);
   const ticket = new TicketService(deps.db, audit, auth, cash, (state) => { deps.emit('ticket.changed', state); updater.refresh(); });
-  const printer = new NullPrinter();
+  const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
+  const printing = new PrintingService({
+    settings, log: deps.log, driver: deps.printDriver, onStatus: (status, printsOnCharge) => devices.setPrinter(status, printsOnCharge),
+  });
   const sales = new SalesService(
-    deps.db, audit, auth, cash, ticket, printer, () => settings.get('device_id'),
+    deps.db, audit, auth, cash, ticket, printing, () => settings.get('device_id'),
     (state) => { deps.emit('ticket.changed', state); updater.refresh(); },
   );
+  sales.printOnCharge = () => printing.printsOnCharge();
+  sales.onPrintFailed = (failure) => deps.emit('print.failed', failure);
   const bitacora = new BitacoraService(deps.db, auth);
-  const corte = new CorteService(deps.db, audit, auth, cash, ticket, printer);
-  const ventas = new VentasService(deps.db, audit, auth, cash, corte, printer, () => settings.get('device_id'));
-  const devices = new DeviceManager(settings, (status) => deps.emit('devices.changed', status));
+  const corte = new CorteService(deps.db, audit, auth, cash, ticket, printing);
+  const ventas = new VentasService(deps.db, audit, auth, cash, corte, printing, () => settings.get('device_id'));
   const updater = new Updater(deps.log, (state) => deps.emit('updates.changed', state), () => ticket.openTicketCount());
   const backup = new BackupService({
     sqlite: deps.sqlite, dir: deps.backupsDir, defaultFolder: deps.backupExternalDir, dataDir: deps.dataDir,
@@ -179,6 +187,7 @@ export function createServices(deps: {
     corte,
     ventas,
     devices,
+    printing,
     updater,
     backup,
     cloud,

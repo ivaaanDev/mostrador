@@ -5,6 +5,7 @@
 //     main responde la venta que ya existe y no duplica.
 //   - Teclas del contexto «cobro» del mapa de @pos/core: F1 cobra e imprime, F2 cobra sin imprimir, F4 notas,
 //     Esc cancela (lo cierra el diálogo; no se maneja aquí). ← y → (forma de pago): solo hay efectivo, no hacen nada.
+//   - F1 dice «Cobrar e imprimir» solo si de verdad va a imprimir (hay impresora y «Imprimir al cobrar» está encendido).
 //   - Esc o Cancelar cierran sin llamar a main: el ticket queda igual.
 
 import { useEffect, useRef, useState } from 'react';
@@ -35,7 +36,7 @@ export function CobroDialog({ ticketId, totalCents, onClose, onDone }: {
   const [error, setError] = useState<string | undefined>();
 
   // Si la caja se cierra con este diálogo abierto, la pantalla espera: aquí se ve por qué no se puede cobrar.
-  const { holdCash } = useAppState();
+  const { holdCash, devices } = useAppState();
   useEffect(() => {
     holdCash(true);
     return () => holdCash(false);
@@ -89,7 +90,9 @@ export function CobroDialog({ ticketId, totalCents, onClose, onDone }: {
           <Button isDisabled={busy} shortcut={shortcutLabel('cobro', 'cancelar')} onPress={onClose}>Cancelar</Button>
           <Button isDisabled={busy} shortcut={shortcutLabel('cobro', 'notas')} onPress={openNotes}>Notas</Button>
           <Button isDisabled={!enough || busy} shortcut={shortcutLabel('cobro', 'cobrarSinImprimir')} onPress={() => submit(false)}>Cobrar sin imprimir</Button>
-          <Button variant="primary" isDisabled={!enough || busy} shortcut={shortcutLabel('cobro', 'cobrarImprimir')} onPress={() => submit(true)}>Cobrar e imprimir</Button>
+          <Button variant="primary" isDisabled={!enough || busy} shortcut={shortcutLabel('cobro', 'cobrarImprimir')} onPress={() => submit(true)}>
+            {devices.printer.printsOnCharge ? 'Cobrar e imprimir' : 'Cobrar'}
+          </Button>
         </>
       )}
     >

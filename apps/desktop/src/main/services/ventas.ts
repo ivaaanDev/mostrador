@@ -14,7 +14,7 @@
 // «Devuelta» no se guarda: se calcula al consultar (todo lo cobrado ya fue reembolsado y la venta no está cancelada).
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   businessDate, can, NOTHING_REFUNDED, refundCheck, refundLineAmounts, remainingQty,
   type Permission, type RefundableLine, type RefundedSoFar, type RefundKind,
@@ -23,12 +23,13 @@ import type {
   CurrentOperator, PrintResult, RefundResult, SaleDetail, SaleDetailLine, SaleListItem, SaleRefundView, SaleStatusView,
 } from '@pos/contracts';
 import type { Db } from '../db';
-import type { Printer } from '../devices/printer';
+import { printFailureText, type Printer } from '../devices/printer';
 import { operators, outbox, saleLines, saleRefundLines, saleRefunds, sales } from '../db/schema';
 import { PosError } from '../errors';
 import { writeAudit, type Audit } from './audit';
 import type { CashService } from './cash';
 import type { CorteService } from './corte';
+import { loadSaleReceipt } from './receipt';
 import { PRINTER_NOT_CONFIGURED } from './sales';
 import { recordMovement, type Tx } from './stock';
 
@@ -105,32 +106,28 @@ export class VentasService {
     return this.#detail(this.db, saleId);
   }
 
-  /** Reimprime el ticket. Nunca escribe en la venta; un fallo vuelve como aviso. */
+  /** Reimprime el ticket, con los datos originales de la venta. Nunca escribe en ella; un fallo vuelve como aviso. */
   async reprint(saleId: string): Promise<PrintResult> {
     const actor = this.#actor('venta.verDelDia');
-    const sale = this.db
-      .select({ sale: sales, operatorName: operators.name })
-      .from(sales)
-      .innerJoin(operators, eq(operators.id, sales.operatorId))
-      .where(eq(sales.id, saleId))
-      .get();
-    if (!sale) throw new PosError('NO_ENCONTRADO', 'Esa venta no existe.');
+    const receipt = loadSaleReceipt(this.db, saleId, { printedAt: new Date(this.now()).toISOString(), reprint: true });
+    if (!receipt) throw new PosError('NO_ENCONTRADO', 'Esa venta no existe.');
     if (!this.printer.configured) return { printWarning: PRINTER_NOT_CONFIGURED };
-    const lines = this.db.select().from(saleLines).where(eq(saleLines.saleId, saleId)).orderBy(saleLines.position).all();
     try {
-      await this.printer.printSale({
-        folio: sale.sale.folio, createdAt: sale.sale.createdAt, operatorName: sale.operatorName,
-        lines: lines.map((l) => ({
-          description: l.description, qty: l.qty, unit: l.unit, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents,
-        })),
-        totalCents: sale.sale.totalCents, roundingCents: sale.sale.roundingCents, paidCents: sale.sale.paidCents,
-        changeCents: sale.sale.changeCents, notes: sale.sale.notes, reprint: true,
-      });
+      await this.printer.printSale(receipt);
       return { printWarning: null };
     } catch (err) {
       this.audit({ action: 'venta.impresion_fallida', operatorId: actor.id, entity: 'sales', entityId: saleId, data: { error: String(err) } });
-      return { printWarning: 'No se pudo imprimir el ticket.' };
+      return { printWarning: printFailureText('No se pudo imprimir el ticket.', err) };
     }
+  }
+
+  /** Reimprime la última venta de esta caja (F9): la de mayor folio, sea de quien sea. */
+  async reprintLast(): Promise<PrintResult> {
+    this.#actor('venta.verDelDia');
+    const last = this.db.select({ id: sales.id }).from(sales)
+      .where(eq(sales.deviceId, this.deviceId() ?? '')).orderBy(desc(sales.folio)).limit(1).get();
+    if (!last) throw new PosError('NO_ENCONTRADO', 'Todavía no hay ventas que reimprimir.');
+    return this.reprint(last.id);
   }
 
   // ---------------------------------------------------------------- reembolsos

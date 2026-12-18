@@ -45,11 +45,12 @@ body { overflow: hidden; }
 .brand { display: flex; align-items: baseline; gap: var(--pos-space-3); min-width: 0; white-space: nowrap; }
 .brand strong { font-size: var(--pos-text-lg); overflow: hidden; text-overflow: ellipsis; }
 
-.tabs { display: flex; gap: var(--pos-space-1); padding: var(--pos-space-1); border-radius: var(--pos-radius-m); background: rgba(255, 255, 255, 0.07); }
+/* Si las pestañas no caben, bajan de línea: la barra nunca ensancha la ventana (escondería el total). */
+.tabs { display: flex; flex-wrap: wrap; gap: var(--pos-space-1); padding: var(--pos-space-1); border-radius: var(--pos-radius-m); background: rgba(255, 255, 255, 0.07); }
 .tabs button {
   display: inline-flex; align-items: center; gap: var(--pos-space-2);
   min-height: 38px; padding: 0 var(--pos-space-4); border: 0; border-radius: var(--pos-radius-s);
-  background: transparent; color: var(--pos-chrome-ink-2); font-weight: 650;
+  background: transparent; color: var(--pos-chrome-ink-2); font-weight: 650; white-space: nowrap;
 }
 .tabs button:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
 .tabs button[aria-current='page'] { background: var(--pos-surface); color: var(--pos-ink); }
@@ -117,6 +118,19 @@ body { overflow: hidden; }
 .search-results li[data-selected] { background: var(--pos-primary-soft); font-weight: 650; }
 .search-results .empty { cursor: default; color: var(--pos-ink-3); justify-content: center; }
 .search-results .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ------------------------------------------------------------ impresora */
+
+.print-notice {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--pos-space-3);
+  padding: var(--pos-space-2) var(--pos-space-3); border-radius: var(--pos-radius-s);
+  background: var(--pos-warn-soft); color: var(--pos-ink); font-weight: 650;
+}
+.print-setup { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--pos-space-4); }
+.print-form { display: grid; gap: var(--pos-space-4); }
+.print-footer { padding-block: var(--pos-space-2); resize: vertical; }
+.print-paper { padding: var(--pos-space-3); background: var(--pos-surface-2); border-radius: var(--pos-radius-s); }
+.print-paper iframe { display: block; border: 0; }
 
 /* ------------------------------------------------------------ aviso flotante */
 
