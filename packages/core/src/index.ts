@@ -17,3 +17,4 @@ export * from './mobile-user';
 export * from './commands';
 export * from './update';
 export * from './backup';
+export * from './printing';

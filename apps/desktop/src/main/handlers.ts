@@ -121,6 +121,7 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'sales.list': { permission: 'venta.verDelDia', run: (input) => s.ventas.list(input) },
     'sales.detail': { permission: 'venta.verDelDia', run: ({ saleId }) => s.ventas.detail(saleId) },
     'sales.reprint': { permission: 'venta.verDelDia', run: ({ saleId }) => s.ventas.reprint(saleId) },
+    'sales.reprintLast': { permission: 'venta.verDelDia', run: () => s.ventas.reprintLast() },
     'sales.return': { permission: 'venta.devolucion', run: (input) => s.ventas.devolver(input) },
     'sales.cancel': { permission: 'venta.cancelar', run: (input) => s.ventas.cancelar(input) },
     'bitacora.report': { permission: 'reportes.bitacora', run: ({ date, operatorId }) => s.bitacora.report(date, operatorId) },
@@ -142,6 +143,13 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
       },
     },
     'backup.useDefaultFolder': { permission: 'admin.configuracion', run: () => s.backup.useDefaultFolder() },
+
+    // Impresora (F1). La ventana manda la configuración y la intención de probar; nunca el contenido de un ticket.
+    'printing.settings': { permission: 'admin.configuracion', run: () => s.printing.config() },
+    'printing.printers': { permission: 'admin.configuracion', run: () => s.printing.printers() },
+    'printing.save': { permission: 'admin.configuracion', run: (input) => s.printing.save(input) },
+    'printing.preview': { permission: 'admin.configuracion', run: (input) => s.printing.preview(input) },
+    'printing.test': { permission: 'admin.configuracion', run: () => s.printing.test() },
 
     // Las sesiones guardadas antes de la E3 no traen el código de tienda: se pide una vez al abrir la pestaña.
     'cloud.status': { permission: 'admin.configuracion', run: async () => { await s.mobile.ensureStoreCode(); return s.cloud.status(); } },

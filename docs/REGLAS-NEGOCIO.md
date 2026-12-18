@@ -5,7 +5,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 ## Confirmado
 
 - **Monitoreo:** el dueño necesita ver desde el celular lo que se vende y se consume.
-- **Equipos:** la tienda solo tiene escáner. No entrega ticket hoy; la impresora queda opcional para después.
+- **Equipos:** la tienda solo tiene escáner y hoy no entrega ticket. La impresora es opcional: cualquier térmica de 58 u 80 mm instalada en Windows.
 - **Facturación:** no se factura ni se pide RFC.
 - **Impuestos:** los precios son finales, sin desglose de impuestos por ahora.
 - **Inicio de sesión:** usuario y contraseña, para el admin y para los cajeros (ya no hay PIN). «Comenzar nuevo turno» pide usuario y contraseña; si no hay caja abierta, sigue «¿Efectivo inicial en caja?».
@@ -27,7 +27,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Corte:** lo cierra la admin o el cajero.
 - **«+» en el ticket:** con el buscador vacío suma 1 al renglón seleccionado.
 - **Productos sin código:** existen y se buscan por nombre en caja.
-- **Cobro:** solo efectivo. F12 abre el cobro si el ticket tiene renglones. Se escribe «Pagó con» (o un monto rápido: exacto, $50, $100, $200, $500) y no deja cobrar si es menor a lo que se debe. F1 cobra e imprime, F2 cobra sin imprimir, F4 notas y Esc cancela sin tocar el ticket. Main recalcula el total desde el ticket guardado; la ventana nunca manda importes.
+- **Cobro:** solo efectivo. F12 abre el cobro si el ticket tiene renglones. Se escribe «Pagó con» (o un monto rápido: exacto, $50, $100, $200, $500) y no deja cobrar si es menor a lo que se debe. F1 cobra e imprime (ver «Impresión del ticket»), F2 cobra sin imprimir, F4 notas y Esc cancela sin tocar el ticket. Main recalcula el total desde el ticket guardado; la ventana nunca manda importes.
 - **Redondeo: PENDIENTE de la clienta.** Hoy no se redondea (el cambio es exacto, en centavos). La regla vive sola en `amountDueCents` (`@pos/core`) y cada venta guarda `rounding_cents` (con signo; lo que se debe es `total + redondeo`).
 - **Venta:** folio consecutivo por PC, sin huecos (se calcula dentro de la transacción del cobro; un cobro rechazado no gasta folio). Cada renglón guarda el precio y el modo de precio con que se vendió, y el **costo del catálogo al momento de cobrar** (`cost_cents`, y `cost_total_cents` con el mismo redondeo que el importe; nulos si el producto no tenía costo; en granel, costo por kilo × gramos / 1000). La D1 suma `cost_total_cents` para la ganancia.
 - **Entradas y salidas de efectivo (F7 y F8):** llevan monto (mayor que cero) y motivo (obligatorio, hasta 120 letras), y quedan con usuario y hora. Solo se agregan: una corrección es un movimiento contrario, nunca una edición. Una salida **no puede ser mayor que el efectivo esperado en caja**. **Tope de salidas: PENDIENTE de la clienta** (hoy no hay tope; la regla vive sola en `withdrawalCheck`, `@pos/core`).
@@ -45,7 +45,7 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
   - **Existencia:** cada renglón con producto regresa con un movimiento `devolucion` o `cancelacion` (+cantidad; gramos en granel). Los artículos comunes no mueven existencia.
   - **Motivo obligatorio** (1 a 120 letras). Requiere **caja abierta** y el reembolso **no puede ser mayor que el efectivo esperado** de esa caja (mensaje: «No hay tanto efectivo en caja para regresar…»). Ese límite no es el tope de salidas, que sigue pendiente de la clienta.
   - **Un reembolso no se duplica:** su id nace al abrir el diálogo y repetirlo responde el que ya existe. Todo (reembolso, renglones, existencia, cancelación, `audit_log` y `outbox`) va en una sola transacción.
-- **Ventas del día (`venta.verDelDia`):** lista por día de negocio (hoy por omisión) con folio, hora, usuario, total, estado y lo reembolsado; se busca por folio (de cualquier día) y el detalle trae renglones y reembolsos. «Reimprimir» manda el ticket marcado como copia por la interfaz `Printer` (hoy avisa «Impresora no configurada») y no escribe nada en la venta.
+- **Ventas del día (`venta.verDelDia`):** lista por día de negocio (hoy por omisión) con folio, hora, usuario, total, estado y lo reembolsado; se busca por folio (de cualquier día) y el detalle trae renglones y reembolsos. «Reimprimir» manda el ticket marcado como copia por la interfaz `Printer` (sin impresora avisa «Impresora no configurada») y no escribe nada en la venta.
 - **Cobrar baja la existencia** con un movimiento `venta` por cada renglón con producto (gramos en granel). Los artículos comunes no mueven inventario. Se cobra aunque la existencia sea 0 (queda negativa).
 - **Un cobro no se duplica:** el id de la venta nace al abrir el cobro y repetirlo responde la venta que ya existe.
 - **Bitácora del ticket al cobrar:** un evento `cobrado` por renglón, con cantidad e importe en negativo, de modo que todo ticket cerrado (cobrado o eliminado) suma 0 en sus eventos. En esos eventos la fuente es `teclado` **por convención y no significa nada**: la pantalla «Escaneado y no cobrado» (C2) agrupa por tipo, nunca por fuente.
@@ -55,7 +55,14 @@ Lo confirmado guía el desarrollo. Lo pendiente se pregunta en la visita; el sis
 - **Entradas, salidas y cierre desde el celular** (`caja.entrada`, `caja.salida`, `caja.corte`): mismas reglas de la D1 (la salida no puede ser mayor que el efectivo esperado). Se rechazan con «La caja ya cambió.» si la caja abierta no es la que el celular vio. El cierre guarda la misma foto, conserva los tickets abiertos y la caja avisa «La caja se cerró desde el celular (<nombre>)» y pide el efectivo inicial.
 - **Los permisos del celular se revisan dos veces:** al mandar el comando (nube) y al aplicarlo (caja, con los permisos de la caja). Un usuario desactivado o sin acceso al celular se rechaza. Cada usuario del celular tiene como máximo 30 comandos pendientes.
 - **Cobrar con la caja cerrada:** el ticket queda intacto y el diálogo dice «La caja se cerró desde el celular. Abre la caja y vuelve a cobrar este ticket.» (o «La caja está cerrada…» si no fue desde el celular).
-- **Sin impresora todavía:** F1 cobra igual y avisa «Impresora no configurada».
+- **Impresión del ticket:** se configura en la pestaña «Impresora» (`admin.configuracion`) y es solo de esa caja.
+  - «Imprimir al cobrar» encendido: F1 cobra e imprime, F2 cobra sin imprimir. Apagado, o sin impresora: ninguno imprime y F1 dice «Cobrar».
+  - Sin impresora, cobrar no avisa nada. Lo que se pide a mano (F9, «Reimprimir», imprimir el corte) sí dice «Impresora no configurada».
+  - Una falla al imprimir nunca frena ni deshace la venta: sale un aviso con «Reimprimir».
+  - Lleva tienda, fecha y hora de México, folio, cajero, renglones, total, redondeo (si hay), pagó con y cambio. Nunca costo, ganancia ni las notas.
+  - F9 en Ventas reimprime el último ticket (`venta.verDelDia`).
+  - Toda reimpresión lleva los datos originales, «COPIA» y cuándo se reimprimió.
+  - El corte impreso depende de quien lo **imprime**: sin `reportes.ver` no salen ganancia, departamentos ni ventas sin costo, aunque lo haya cerrado la admin.
 - **Granel:** hay una sola báscula, en salchichonería. Quien despacha anota los gramos y en caja se teclean. No es parte del sistema, pero se le puede sugerir algo al cliente (ver abajo).
 - **Una orden con varias personas:** a veces se cobra a varias personas en una sola orden. Es válido y no se cuestiona.
 - **Bitácora de auditoría:** se implementa; los detalles salen de la plática con el cliente.

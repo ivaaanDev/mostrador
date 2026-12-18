@@ -3,8 +3,8 @@
 > Este archivo se pega al inicio de cada chat junto con `AGENTS.md`. Actualízalo cada vez que mezcles algo a `main`.
 > Lo que está entre corchetes lo confirma Ivan contra el repo.
 
-**Último commit en main:** `bcbd8ac fix(nube): una sola caja conectada por tienda, con reemplazo y caja revocada sin comandos (#20)`
-**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) mezclada (#14). E2 (sincronización) mezclada (#15). E3 (usuarios en el celular) mezclada (#16). E4 (comandos del celular) mezclada (#17). E5 (conectar el celular) mezclada (#18). `fix/una-caja` mezclada (#20). F2 (instalador y actualizaciones) hecha en la rama `feat/f2-instalador`, sin mezclar.
+**Último commit en main:** `9560a51 fix(e2e): esperar la recuperación real tras la caída de la ventana, en su propio spec (#24)`
+**Semana del plan:** C (19 al 25 de noviembre): venta y cobro. Las semanas A y B están terminadas. C1 mezclada (#7), C3 mezclada (#8) y C2 mezclada (#9). D1 (caja) mezclada (#10). D2 (ventas del día) mezclada (#11). D3 (inventario) mezclada (#12). `fix/ci-inestables` mezclada (#13). E1 (Supabase) mezclada (#14). E2 (sincronización) mezclada (#15). E3 (usuarios en el celular) mezclada (#16). E4 (comandos del celular) mezclada (#17). E5 (conectar el celular) mezclada (#18). `fix/una-caja` mezclada (#20). F2 (instalador y actualizaciones) mezclada (#21), con `fix/release` (#22), la versión 0.1.1 (#23) y `fix/e2e-caida` (#24). F1 (impresora) hecha en la rama `feat/impresora`, sin mezclar.
 **Entrega:** viernes 11 de diciembre de 2026.
 
 ## Hecho
@@ -251,9 +251,22 @@ Ver `docs/PLAN.md`. Semanas A a F, del 4 de noviembre al 11 de diciembre.
     5. Si GitHub no deja crear entornos: la opción `PROD_` (README).
   - Falta además: el CI de Windows (fuses y arranque del `.exe`); probar a mano la pestaña Respaldos con una USB real; el primer tag (`v0.1.0` o el que sigue) para publicar el primer Release; mezclar a `main`.
 
+- **F1 · Impresión de tickets:** rama `feat/impresora` (ADR-020), sin mezclar. Hecho:
+  - **Por el driver de Windows**, no ESC/POS: main arma el ticket desde la base y lo imprime en silencio con una ventana oculta (sin JavaScript, con sandbox, se destruye siempre). Sin dependencias nuevas ni migración.
+  - **Generador puro** (`main/printing/`): 32 columnas en 58 mm y 48 en 80 mm, todo escapado, alto exacto del papel. Nunca costo, ganancia ni notas. `loadSaleReceipt` es el único camino para cobrar y reimprimir.
+  - **`PrintingService`** (`services/printing.ts`): configuración local (`settings.print_config`, zod; nada en `outbox` ni en la bitácora), cola de uno en uno, 15 s de límite, prueba y vista previa.
+  - **Cobrar ya no espera a la impresora:** se imprime tras el commit. `SaleResult` perdió `printWarning`; una falla sale como evento `print.failed`, con un aviso fijo que no roba el foco y «Reimprimir» (con `venta.verDelDia`).
+  - **Pantalla «Impresora»** (`admin.configuracion`): lista, «Actualizar lista», aviso si la guardada ya no está, ancho, «Imprimir al cobrar», encabezado, pie, vista previa con el mismo generador e «Imprimir prueba». No marca la predeterminada: Electron 44 ya no la dice.
+  - **F9** en Ventas reimprime el último ticket. F1 dice «Cobrar e imprimir» solo si de verdad va a imprimir.
+  - **Corte:** también se imprime, y se redacta según quien lo imprime. Toda reimpresión lleva los datos originales, «COPIA» y «Reimpreso: …».
+  - **Arreglo aparte:** con la pestaña nueva, a 1366 px la barra empujaba el total fuera de la pantalla; ahora las pestañas bajan de línea.
+  - **Pruebas que cambiaron porque cambió la regla:** en `sales.test.ts`, las de `printWarning` comprueban el trabajo y el aviso por evento; en `caja.spec.ts`, cobrar con F1 sin impresora exige que no haya aviso.
+  - Pruebas nuevas: `printing/tickets.test.ts`, `services/printing.test.ts`, `devices/fake-print-driver.test.ts`, F9 en `shortcuts.test.ts`, permiso en `access.test.ts` y `e2e/impresora.spec.ts` (7, con app y base propias y la impresora falsa).
+  - Falta: probar en Windows con una térmica real (prueba en el ancho del rollo, F1, F2, F9, imprimir corte, apagarla y cobrar, desinstalarla y cobrar); el CI de Windows; mezclar a `main`.
+
 ## fix/e2e-caida · La e2e de la ventana caída
 
-Rama `fix/e2e-caida`, sin mezclar. La app no cambió: main sigue vivo tras la caída, recarga la ventana y se recuperan la sesión y la venta.
+Mezclada (#24). La app no cambió: main sigue vivo tras la caída, recarga la ventana y se recuperan la sesión y la venta.
 
 - **Windows (al azar, corrida 46932026988):** la ventana se caía con una orden de Playwright pendiente; Playwright lanza entonces «Target crashed» fuera de la prueba y cierra la app. Reproducido en Fedora dejando una orden pendiente a propósito.
 - **Fedora (siempre):** la prueba mandaba `executeJavaScript` a la ventana mientras se caía (en Linux tarda más de un segundo) y esa llamada no responde nunca.

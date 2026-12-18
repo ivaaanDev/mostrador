@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import type { BitacoraReport, CashCut, CashCutView, CashMovementView, PriceMode, RefundKind, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
+import { PrintConfig, type PrinterOption, type PrintFailure, type PrintPreview } from './printing';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
 
@@ -355,7 +356,10 @@ const Qty = z.number().int().min(1).max(9_999);
 
 // ---------------------------------------------------------------- cobro
 
-/** Lo que devuelve un cobro. Si la venta ya existía (mismo `saleId`), es la misma respuesta y no se imprime de nuevo. */
+/**
+ * Lo que devuelve un cobro. Si la venta ya existía (mismo `saleId`), es la misma respuesta y no se imprime de nuevo.
+ * No dice nada de la impresión: se imprime después, sin esperar; si falla llega el evento `print.failed`.
+ */
 export interface SaleResult {
   readonly saleId: string;
   readonly folio: number;
@@ -363,8 +367,6 @@ export interface SaleResult {
   readonly roundingCents: number;
   readonly paidCents: number;
   readonly changeCents: number;
-  /** Aviso al intentar imprimir (por ejemplo «Impresora no configurada»); null si no se pidió imprimir o salió bien. */
-  readonly printWarning: string | null;
   /** Los tickets después de cobrar: el activo ya es uno nuevo y vacío. */
   readonly state: TicketState;
 }
@@ -482,6 +484,8 @@ export interface DeviceStatus {
 export interface DevicesStatus {
   readonly devices: readonly DeviceStatus[];
   readonly scanner: { readonly maxGapMs: number };
+  /** ¿«Cobrar e imprimir» (F1) imprime? Hay impresora elegida y «Imprimir al cobrar» está encendido. */
+  readonly printer: { readonly printsOnCharge: boolean };
 }
 
 export type UpdateState =
@@ -659,6 +663,8 @@ export const contract = {
   'sales.detail': channel<SaleDetail>()(z.object({ saleId: Id })),
   /** Reimprime el ticket. No escribe nada en la venta. */
   'sales.reprint': channel<PrintResult>()(z.object({ saleId: Id })),
+  /** Reimprime la última venta de esta caja (F9). */
+  'sales.reprintLast': channel<PrintResult>()(Empty),
   /**
    * Devuelve renglones (`venta.devolucion`). `refundId` nace al abrir el diálogo: repetir la llamada no duplica el reembolso.
    * `qty` en piezas, o gramos si es granel. Main calcula los importes; la ventana no manda ninguno.
@@ -699,6 +705,15 @@ export const contract = {
   'backup.pickFolder': channel<BackupStatus>()(Empty),
   'backup.useDefaultFolder': channel<BackupStatus>()(Empty),
 
+  /** Impresora de tickets (F1), todo con `admin.configuracion`. Se guarda solo en esta caja. */
+  'printing.settings': channel<PrintConfig>()(Empty),
+  'printing.printers': channel<PrinterOption[]>()(Empty),
+  'printing.save': channel<PrintConfig>()(PrintConfig),
+  /** El ticket de ejemplo con la configuración que se está editando (sin guardar). No imprime nada. */
+  'printing.preview': channel<PrintPreview>()(PrintConfig),
+  /** Imprime el ticket de ejemplo con la configuración GUARDADA. */
+  'printing.test': channel<PrintResult>()(Empty),
+
   'cloud.status': channel<CloudStatus>()(Empty),
   'cloud.connect': channel<CloudStatus>()(z.object({
     email: z.string().trim().min(3, 'Escribe el correo de la cuenta de la tienda.').max(254),
@@ -736,6 +751,8 @@ export interface EventPayloads {
   'shortcut': { key: 'F5' | 'F10' };
   /** Un aviso corto (por ejemplo, una comanda del celular). La ventana lo muestra sin robar el foco. */
   'commands.notice': { message: string };
+  /** No se pudo imprimir el ticket de un cobro. La venta quedó cobrada; la ventana ofrece reimprimir. */
+  'print.failed': PrintFailure;
 }
 
 export type EventPayload<E extends EventName> = EventPayloads[E];

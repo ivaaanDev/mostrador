@@ -136,8 +136,14 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
     setPayOpen(false);
     apply(result.state);
     setLastSale({ folio: result.folio, changeCents: result.changeCents });
-    if (result.printWarning) toast.show(result.printWarning);
     focusSearch();
+  };
+  /** F9. El ticket de un cobro que falla al imprimir avisa aparte (`print.failed`, en Shell). */
+  const reprintLast = () => {
+    if (!can(operator, 'venta.verDelDia')) { toast.show('Tu usuario no tiene permiso para reimprimir tickets.', 'error'); return; }
+    call('sales.reprintLast')
+      .then((r) => toast.show(r.printWarning ?? 'Ticket enviado a la impresora.', r.printWarning ? 'error' : undefined))
+      .catch(fail);
   };
   const openCommon = () => {
     if (!can(operator, 'venta.articuloComun')) { toast.show('Tu usuario no tiene permiso para vender un artículo común.', 'error'); return; }
@@ -152,6 +158,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
     buscar: focusSearch,
     mayoreo: () => withSelected((lineId) => call('ticket.toggleWholesale', { lineId })),
     cobrar: startPayment,
+    reimprimirUltimo: reprintLast,
     varios: () => setDialog({ kind: 'varios' }),
     articuloComun: openCommon,
     borrarRenglon: () => withSelected((lineId) => call('ticket.removeLine', { lineId })),
@@ -307,6 +314,7 @@ export function Venta({ operator }: { operator: CurrentOperator }) {
           <Button shortcut={shortcutLabel('venta', 'pendiente')} onPress={() => run(call('ticket.park'))}>Pendiente</Button>
           <Button shortcut={shortcutLabel('venta', 'cambiarTicket')} onPress={() => run(call('ticket.switch', {}))}>Cambiar de ticket</Button>
           <Button shortcut={shortcutLabel('venta', 'borrarRenglon')} isDisabled={!selected} onPress={() => withSelected((lineId) => call('ticket.removeLine', { lineId }))}>Borrar renglón</Button>
+          <Button shortcut={shortcutLabel('venta', 'reimprimirUltimo')} onPress={() => { reprintLast(); focusSearch(); }}>Reimprimir último</Button>
           <Button variant="ghost" onPress={() => (lines.length ? setConfirmDelete(true) : run(call('ticket.delete')))}>Eliminar ticket</Button>
         </div>
         <footer className="ticket-foot">
