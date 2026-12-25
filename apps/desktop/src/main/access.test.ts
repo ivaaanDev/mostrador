@@ -65,3 +65,10 @@ describe('catálogo: quién puede qué', () => {
   });
 });
 
+describe('impresora', () => {
+  it('configurarla pide admin.configuracion: ningún cajero entra, ni dándole el permiso a mano', () => {
+    const spec = { permission: 'admin.configuracion' as const };
+    expect(checkAccess(spec, op({ permissions: ['admin.configuracion'] }))).toMatchObject({ ok: false, code: 'SIN_PERMISO', denied: 'admin.configuracion' });
+    expect(checkAccess(spec, op({ role: 'admin' }))).toEqual({ ok: true });
+  });
+});

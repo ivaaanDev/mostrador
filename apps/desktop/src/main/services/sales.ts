@@ -7,18 +7,22 @@
 //
 // Idempotencia: el `saleId` nace al abrir el diálogo de cobro. Repetir `charge` con el mismo id devuelve la venta
 // que ya existe, sin escribir ni imprimir de nuevo.
+//
+// Impresión (F1): se manda DESPUÉS del commit y sin esperarla. Una impresora lenta, apagada o ausente nunca frena ni
+// deshace un cobro; si falla, queda en la bitácora y sale el aviso `onPrintFailed`.
 
 import { randomUUID } from 'node:crypto';
 import { eq, max } from 'drizzle-orm';
 import { amountDueCents, businessDate, can, canPay, changeCents, formatMXN, lineAmountCents, lineCostCents, ticketTotal, unitPriceCents } from '@pos/core';
-import type { CurrentOperator, SaleResult, TicketState } from '@pos/contracts';
+import type { CurrentOperator, PrintFailure, SaleResult, TicketState } from '@pos/contracts';
 import type { Db } from '../db';
-import type { Printer, SaleReceipt } from '../devices/printer';
+import { printFailureText, type Printer } from '../devices/printer';
 import { outbox, products, saleLines, sales } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit } from './audit';
 import type { CashService } from './cash';
 import { CASH_CLOSED, CASH_CLOSED_FROM_MOBILE, lastCloseWasFromMobile } from './command-state';
+import { loadSaleReceipt } from './receipt';
 import { recordMovement } from './stock';
 import type { TicketService } from './ticket';
 
@@ -47,6 +51,11 @@ export class SalesService {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** ¿El ajuste «Imprimir al cobrar» está encendido? Apagado, F1 cobra sin imprimir. Lo conecta `createServices`. */
+  printOnCharge: () => boolean = () => true;
+  /** Se llama si el ticket de un cobro no se pudo imprimir. La venta ya quedó cobrada. */
+  onPrintFailed: ((failure: PrintFailure) => void) | null = null;
+
   async charge(input: ChargeInput): Promise<SaleResult> {
     const actor = this.session.current();
     if (!actor) throw new PosError('SIN_SESION', 'Inicia sesión para continuar.');
@@ -66,7 +75,7 @@ export class SalesService {
       const existing = tx.select().from(sales).where(eq(sales.id, input.saleId)).get();
       if (existing) {
         if (existing.ticketId !== input.ticketId) throw new PosError('CONFLICTO', 'Ese identificador de venta ya se usó en otro ticket.');
-        return { sale: existing, replayed: true, lines: [] as SaleReceipt['lines'], state: this.tickets.activeState(tx) };
+        return { sale: existing, replayed: true, state: this.tickets.activeState(tx) };
       }
 
       const cashSessionId = this.cash.openSessionId(tx);
@@ -101,7 +110,6 @@ export class SalesService {
       }).returning().get();
       tx.insert(outbox).values({ entity: 'sales', entityId: sale.id, op: 'upsert', payload: sale, createdAt }).run();
 
-      const receiptLines: SaleReceipt['lines'][number][] = [];
       ticket.data.lines.forEach((line, index) => {
         // El costo se congela ahora, como estaba en el catálogo al cobrar (el precio ya venía congelado del ticket).
         let costCents: number | null = null;
@@ -137,18 +145,14 @@ export class SalesService {
             operatorId: actor.id, reference: sale.id, at: createdAt,
           });
         }
-        receiptLines.push({
-          description: line.description, qty: line.qty, unit: line.unit,
-          unitPriceCents: row.unitPriceCents, amountCents: row.amountCents,
-        });
       });
 
       this.tickets.closeCharged(tx, { actor, at: createdAt, date: sale.businessDate }, ticket);
-      return { sale, replayed: false, lines: receiptLines, state: this.tickets.activeState(tx) };
+      return { sale, replayed: false, state: this.tickets.activeState(tx) };
     });
 
     if (!done.replayed) this.emit(done.state);
-    const printWarning = done.replayed || !input.print ? null : await this.#print(actor, done.sale, done.lines);
+    if (!done.replayed && input.print && this.printer.configured && this.printOnCharge()) void this.#print(actor, done.sale);
     return {
       saleId: done.sale.id,
       folio: done.sale.folio,
@@ -156,24 +160,20 @@ export class SalesService {
       roundingCents: done.sale.roundingCents,
       paidCents: done.sale.paidCents,
       changeCents: done.sale.changeCents,
-      printWarning,
       state: done.state,
     };
   }
 
-  /** Imprimir nunca deshace la venta: un fallo vuelve como aviso. */
-  async #print(actor: CurrentOperator, sale: SaleRow, lines: SaleReceipt['lines']): Promise<string | null> {
-    if (!this.printer.configured) return PRINTER_NOT_CONFIGURED;
+  /** Nunca lanza: nadie la espera. Un fallo queda en la bitácora y sale como aviso. */
+  async #print(actor: CurrentOperator, sale: SaleRow): Promise<void> {
     try {
-      await this.printer.printSale({
-        folio: sale.folio, createdAt: sale.createdAt, operatorName: actor.name, lines,
-        totalCents: sale.totalCents, roundingCents: sale.roundingCents, paidCents: sale.paidCents,
-        changeCents: sale.changeCents, notes: sale.notes,
-      });
-      return null;
+      const receipt = loadSaleReceipt(this.db, sale.id, { printedAt: new Date(this.now()).toISOString(), reprint: false });
+      if (receipt) await this.printer.printSale(receipt);
     } catch (err) {
-      this.audit({ action: 'venta.impresion_fallida', operatorId: actor.id, entity: 'sales', entityId: sale.id, data: { error: String(err) } });
-      return 'No se pudo imprimir el ticket. La venta quedó cobrada.';
+      try {
+        this.onPrintFailed?.({ saleId: sale.id, folio: sale.folio, message: printFailureText('No se pudo imprimir el ticket.', err) });
+        this.audit({ action: 'venta.impresion_fallida', operatorId: actor.id, entity: 'sales', entityId: sale.id, data: { error: String(err) } });
+      } catch { /* la app se está cerrando: la venta ya está guardada */ }
     }
   }
 }

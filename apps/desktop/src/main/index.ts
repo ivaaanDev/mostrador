@@ -1,6 +1,9 @@
 import { app, dialog, session, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import { buildHandlers } from './handlers';
 import { MigrationFailedError, openDatabase, type OpenedDatabase } from './db';
+import { ElectronPrintDriver } from './devices/electron-print-driver';
+import { FakePrintDriver, shouldUseFakePrinter } from './devices/fake-print-driver';
+import type { PrintDriver } from './devices/print-driver';
 import { registerIpc } from './ipc';
 import { initLog, log } from './log';
 import { applyDataDirOverride, resolvePaths } from './paths';
@@ -84,7 +87,13 @@ if (!app.requestSingleInstanceLock()) {
     const emit: Emit = (event, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(event, payload);
     };
-    const s = createServices({ db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, backupExternalDir: paths.externalBackups, dataDir: paths.data, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), commandsTransport: commandsTransport(), monitorUrl: monitorUrl() } });
+    const printDriver = (): PrintDriver => {
+      if (!shouldUseFakePrinter({ isPackaged: app.isPackaged, env: process.env })) return new ElectronPrintDriver(() => mainWindow?.webContents ?? null);
+      const fake = new FakePrintDriver({ isPackaged: app.isPackaged });
+      (globalThis as { __posPrinter?: FakePrintDriver }).__posPrinter = fake; // las e2e leen aquí los trabajos
+      return fake;
+    };
+    const s = createServices({ printDriver: printDriver(), db: opened.db, sqlite: opened.sqlite, backupsDir: paths.backups, backupExternalDir: paths.externalBackups, dataDir: paths.data, log, emit, cloud: { api: cloudApi(), vault: electronVault(), transport: syncTransport(), mobileTransport: mobileTransport(), commandsTransport: commandsTransport(), monitorUrl: monitorUrl() } });
     services = s;
 
     registerIpc(buildHandlers(s, () => mainWindow), {

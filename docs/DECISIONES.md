@@ -32,7 +32,7 @@ Cada decisión tiene contexto, lo que se decidió y lo que implica. Si una cambi
 |---|---|---|---|
 | Campos que se seleccionan en gris y no aceptan escritura hasta presionar Alt o minimizar | La ventana pierde el foco del sistema (diálogos nativos, `alert`/`confirm`, ventanas ocultas de impresión) aunque se vea al frente | Sin menú (Alt ya no mueve el foco). Al recuperar el foco, la ventana se lo da al contenido. Diálogos nativos solo por `showMessage()`, que devuelve el foco. ESLint prohíbe `alert`, `confirm`, `prompt` y `dialog.showMessageBox` directo | `main/window.ts`, `main/dialogs.ts`, `eslint.config.mjs` |
 | Ctrl+R "des-selecciona" periféricos | El estado vivía en la ventana | Recarga y zoom bloqueados. Sesión, venta en curso y periféricos viven en main y SQLite | `main/window.ts`, `main/services/*` |
-| Periféricos que "se desconectan" hasta reiniciar | Puerto abierto una sola vez, sin reconexión | Escáner en modo teclado (no hay conexión). Para impresora: abrir, escribir y cerrar por trabajo, o spooler de Windows; estados con reintento | `main/devices/manager.ts` |
+| Periféricos que "se desconectan" hasta reiniciar | Puerto abierto una sola vez, sin reconexión | Escáner en modo teclado (no hay conexión). La impresora va por el driver de Windows, con una ventana oculta por trabajo que se destruye siempre (ADR-020) | `main/devices/manager.ts`, `main/devices/electron-print-driver.ts` |
 | (prevención) Dos instancias abiertas | Pelean por la base y los puertos | Candado de instancia única | `main/index.ts` |
 | (prevención) La ventana se cae | Pierde lo que había en pantalla | Se recarga sola y recupera sesión y venta. Si se cae en bucle, avisa y se cierra | `main/window.ts` |
 
@@ -380,3 +380,28 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - `drizzle-kit` (`@esbuild-kit/*`, `esbuild`): solo al generar migraciones; el arreglo es drizzle-kit 0.18.
 - `vite-plugin-pwa` (`workbox-build`, `glob`): solo al armar el service worker del celular; el service worker generado no los incluye. El arreglo es vite-plugin-pwa 1.1.
 
+## ADR-020 · Impresión de tickets por el driver de Windows (F1)
+
+**Contexto.** `docs/PLAN.md` proponía ESC/POS en crudo. Sin el modelo de la impresora, eso obliga a adivinar comandos, página de códigos y puerto. La clienta puede instalar cualquier térmica con su driver, y el cajón es manual: no hay nada que abrir.
+
+**Decisión.**
+- **Driver de Windows, no ESC/POS.** main arma el ticket en HTML y lo imprime con `webContents.print({ silent, deviceName, margins: none, pageSize })` desde una ventana oculta: sin JavaScript, con sandbox, sin preload, con CSP `default-src 'none'` y en una partición aparte. Una ventana por trabajo, que se destruye siempre. Sin dependencias nuevas.
+- **La ventana de la caja solo manda intenciones** (`sales.charge`, `sales.reprint`, `sales.reprintLast`, `cash.printCut`…). main lee la venta de la base con columnas explícitas, sin costo.
+- **Generador puro** (`main/printing/`): líneas de ancho fijo, 32 columnas en 58 mm (48 mm imprimibles) y 48 en 80 mm (72 mm). Nada se envuelve en CSS, así que el alto del papel es exacto: líneas × 3.5 mm + márgenes. El alto nunca es menor que el ancho, para que el driver no gire la hoja. Todo texto se escapa.
+- **Nunca frena ni deshace una venta.** Se imprime después del commit y sin esperar. Si falla, queda en la bitácora y sale `print.failed`: un aviso fijo, que no roba el foco, con «Reimprimir».
+- **Cola de uno en uno**, con 15 s de límite por trabajo. Una falla no detiene al siguiente.
+- **Configuración local** (`settings.print_config`, validada con zod al guardar y al leer). No pasa por `outbox` ni por `audit_log`, porque los dos suben a la nube.
+- **Reimpresión:** datos originales (fecha, folio, cajero; en el corte, quién abrió y cerró), más «COPIA» y «Reimpreso: fecha y hora». El corte se redacta según quien lo **imprime**, no quien lo cerró.
+- **Impresora falsa** para las pruebas (`POS_FAKE_PRINTER` con `POS_DATA_DIR`): en la app empaquetada ni se lee la variable ni se puede construir.
+
+**Corrección tras la prueba con una térmica de 80 mm real** (la prueba salía en blanco). Los drivers térmicos y el de «Microsoft Print to PDF» **ignoran el `pageSize` personalizado**: usan el papel de sus Preferencias de impresión. Con el ticket centrado en una página de 80 mm, el contenido caía fuera del rollo. Por eso:
+- **El ticket va siempre arriba a la izquierda** y nunca más ancho que el rollo (contenedor fijo de 72 mm en 80 y 48 mm en 58, sin centrado horizontal ni vertical del bloque). Si el driver usa una página mayor, el contenido sigue cayendo dentro del rollo.
+- **Tamaño de papel** en la configuración: «Automático» (por omisión; no se manda `pageSize`, el HTML no lleva `@page` y el tamaño lo decide el driver) o «Exacto» (58/80 mm: `@page size`, `pageSize` y márgenes en `none`, como antes).
+- **Márgenes (ajuste avanzado, solo en Automático):** «del driver» (por omisión, `marginType: 'printableArea'`, para no heredar el ~1 cm de Chromium, que con 72 mm de contenido rebasaría el rollo) o «ninguno» (`none`), por si una térmica recorta el borde. En Automático nunca se manda `pageSize`.
+- **«Guardar prueba como PDF»** (`printing.savePdf`): el mismo HTML y las mismas opciones del modo elegido, sin gastar papel. Un PDF no tiene área imprimible del driver, así que «del driver» deja los márgenes de Chromium.
+- Las opciones salen de funciones puras (`printing/print-options.ts`) con prueba.
+
+**Consecuencias.**
+- «Enviado» significa que Windows aceptó el trabajo, no que haya papel (ver `TRAMPAS.md`).
+- El nombre del cajero sale de su usuario: si lo renombran, una reimpresión trae el nombre nuevo.
+- El driver real no se prueba en el CI: hay que probar cada modelo a mano con «Imprimir prueba».

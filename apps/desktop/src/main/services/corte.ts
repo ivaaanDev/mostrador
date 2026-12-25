@@ -17,7 +17,7 @@ import {
 } from '@pos/core';
 import type { CashCloseResult, CashMovementResult, ClosedCashDetail, ClosedCashSummary, CurrentOperator, PrintResult } from '@pos/contracts';
 import type { Db } from '../db';
-import type { CashCutReceipt, Printer } from '../devices/printer';
+import { printFailureText, type CashCutReceipt, type Printer } from '../devices/printer';
 import { cashMovements, cashSessions, departments, operators, outbox, products, saleLines, saleRefundLines, saleRefunds, sales } from '../db/schema';
 import { PosError } from '../errors';
 import type { Audit, AuditEntry } from './audit';
@@ -245,12 +245,13 @@ export class CorteService {
     return { ...summary, cut: redactCashCut(snapshot.cut, can(actor, 'reportes.ver')), openTickets: snapshot.openTickets };
   }
 
+  /** Los datos son los de la foto; lo que se oculta depende de quien lo reimprime, no de quien lo cerró. */
   async reprint(sessionId: string): Promise<PrintResult> {
     const actor = this.#actor('caja.corte');
     const { summary, snapshot } = this.#closed(sessionId);
     const printWarning = await this.#print(actor, {
       businessDate: summary.businessDate, openedByName: summary.openedByName, closedByName: summary.closedByName, closedAt: summary.closedAt,
-      cut: redactCashCut(snapshot.cut, can(actor, 'reportes.ver')), countedCents: snapshot.countedCents, differenceCents: snapshot.differenceCents,
+      cut: redactCashCut(snapshot.cut, can(actor, 'reportes.ver')), countedCents: snapshot.countedCents, differenceCents: snapshot.differenceCents, reprint: true,
     }, sessionId);
     return { printWarning };
   }
@@ -360,14 +361,14 @@ export class CorteService {
   }
 
   /** Imprimir nunca deshace el cierre: un fallo vuelve como aviso. */
-  async #print(actor: CurrentOperator, receipt: CashCutReceipt, sessionId: string): Promise<string | null> {
+  async #print(actor: CurrentOperator, receipt: Omit<CashCutReceipt, 'printedAt'>, sessionId: string): Promise<string | null> {
     if (!this.printer.configured) return PRINTER_NOT_CONFIGURED;
     try {
-      await this.printer.printCashCut(receipt);
+      await this.printer.printCashCut({ ...receipt, printedAt: new Date(this.now()).toISOString() });
       return null;
     } catch (err) {
       this.audit({ action: 'caja.impresion_fallida', operatorId: actor.id, entity: 'cash_sessions', entityId: sessionId, data: { error: String(err) } });
-      return 'No se pudo imprimir el corte.';
+      return printFailureText('No se pudo imprimir el corte.', err);
     }
   }
 }

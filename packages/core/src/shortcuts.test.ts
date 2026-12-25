@@ -41,6 +41,11 @@ describe('mapa de atajos', () => {
     expect(findAction('global', 'F2')).toBeNull();
   });
 
+  it('F9 reimprime el último ticket y no se usa en ningún otro contexto', () => {
+    expect(findAction('venta', 'F9')).toBe('reimprimirUltimo');
+    for (const context of ['global', 'cobro', 'busqueda'] as const) expect(findAction(context, 'F9'), context).toBeNull();
+  });
+
   it('Corte no tiene tecla por ahora', () => {
     expect(SHORTCUTS.global.corte.key).toBeNull();
     expect(shortcutLabel('global', 'corte')).toBeUndefined();

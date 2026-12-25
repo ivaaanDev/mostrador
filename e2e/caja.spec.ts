@@ -695,7 +695,7 @@ test('F12 con el ticket vacío avisa y no abre el diálogo', async () => {
   await expect(cobroDialog()).toHaveCount(0);
 });
 
-test('cobrar el ticket pendiente con «Exacto» y F1: folio 2, cambio $0.00 y aviso de impresora', async () => {
+test('cobrar el ticket pendiente con «Exacto» y F1: folio 2, cambio $0.00 y, sin impresora, ningún aviso', async () => {
   await osKey('F5');
   await expect(lineCodes()).toHaveText([AGUA]);
   await page.keyboard.press('F12');
@@ -707,7 +707,8 @@ test('cobrar el ticket pendiente con «Exacto» y F1: folio 2, cambio $0.00 y av
 
   await expect(cambioVenta()).toContainText('Venta 2 cobrada');
   await expect(cambioVenta()).toContainText('Cambio: $0.00');
-  await expect(aviso()).toContainText('Impresora no configurada');
+  await expect(page.getByTestId('print-notice')).toHaveCount(0);
+  await expect(page.locator('.toast')).not.toContainText('mpresora');
   await expect(lineCodes()).toHaveCount(0);
   await expect(tabs()).toHaveCount(0); // ya no hay pendientes
   await expect(page.getByLabel(BUSCAR)).toBeFocused();

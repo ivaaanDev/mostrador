@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SHORTCUTS, can, formatMXN, shortcutLabel } from '@pos/core';
-import type { CurrentOperator, DeviceState, UpdateState } from '@pos/contracts';
+import type { CurrentOperator, DeviceState, PrintFailure, UpdateState } from '@pos/contracts';
 import { Button, Kbd, StatusBar, StatusItem, StatusSpacer } from '@pos/ui';
 import { useAppState } from '../lib/app-state';
-import { call, errorMessage } from '../lib/ipc';
+import { call, errorMessage, onEvent } from '../lib/ipc';
 import { useShortcuts } from '../lib/shortcuts';
 import { syncLabel, syncTone } from '../lib/sync-label';
 import { useToast } from '../lib/toast';
@@ -11,6 +11,7 @@ import { Bitacora } from './Bitacora';
 import { Nube } from './Nube';
 import { Caja } from './Caja';
 import { Diagnostico } from './Diagnostico';
+import { Impresora } from './Impresora';
 import { Inventario } from './Inventario';
 import { Productos } from './Productos';
 import { Respaldos } from './Respaldos';
@@ -18,7 +19,7 @@ import { Ventas } from './Ventas';
 import { Usuarios } from './Usuarios';
 import { Venta } from './Venta';
 
-type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'respaldos' | 'diagnostico';
+type View = 'venta' | 'ventas' | 'productos' | 'inventario' | 'caja' | 'usuarios' | 'bitacora' | 'nube' | 'respaldos' | 'impresora' | 'diagnostico';
 
 export function Shell({ operator }: { operator: CurrentOperator }) {
   const { info, setup, devices, updates, cash, sync } = useAppState();
@@ -36,6 +37,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
     { id: 'bitacora', label: 'Bitácora', key: undefined, visible: can(operator, 'reportes.bitacora') },
     { id: 'nube', label: 'Nube', key: undefined, visible: can(operator, 'admin.configuracion') },
     { id: 'respaldos', label: 'Respaldos', key: undefined, visible: can(operator, 'admin.configuracion') },
+    { id: 'impresora', label: 'Impresora', key: undefined, visible: can(operator, 'admin.configuracion') },
     { id: 'diagnostico', label: g.diagnostico.label, key: shortcutLabel('global', 'diagnostico'), visible: info.diagnostics },
   ];
 
@@ -77,6 +79,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
           <UpdateBadge state={updates} />
           <Button variant="ghost" onPress={logout}>Cambiar usuario</Button>
         </div>
+        <PrintNotice canReprint={can(operator, 'venta.verDelDia')} />
       </header>
 
       <main className="content">
@@ -89,6 +92,7 @@ export function Shell({ operator }: { operator: CurrentOperator }) {
         {view === 'bitacora' && can(operator, 'reportes.bitacora') ? <Bitacora /> : null}
         {view === 'nube' && can(operator, 'admin.configuracion') ? <Nube /> : null}
         {view === 'respaldos' && can(operator, 'admin.configuracion') ? <Respaldos /> : null}
+        {view === 'impresora' && can(operator, 'admin.configuracion') ? <Impresora /> : null}
         {view === 'diagnostico' ? <Diagnostico /> : null}
       </main>
 
@@ -114,6 +118,37 @@ const deviceTone = (s: DeviceState): 'ok' | 'warn' | 'error' | 'neutral' =>
 const deviceLabel = (s: DeviceState): string => ({
   'sin-probar': 'sin probar', listo: 'listo', 'sin-configurar': 'no se usa', desconectado: 'desconectado', error: 'error',
 })[s];
+
+/**
+ * El ticket de un cobro no se imprimió. Se queda a la vista hasta que alguien lo atienda (un toast dura segundos y otro
+ * lo pisa). Es un aviso (role=status): no abre ventanas ni toma el foco, se puede seguir vendiendo.
+ */
+function PrintNotice({ canReprint }: { canReprint: boolean }) {
+  const toast = useToast();
+  const [failure, setFailure] = useState<PrintFailure | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => onEvent('print.failed', setFailure), []);
+  if (!failure) return null;
+
+  const reprint = () => {
+    setBusy(true);
+    call('sales.reprint', { saleId: failure.saleId })
+      .then((r) => {
+        if (r.printWarning) { setFailure({ ...failure, message: r.printWarning }); return; }
+        setFailure(null);
+        toast.show('Ticket enviado a la impresora.');
+      })
+      .catch((err: unknown) => toast.show(errorMessage(err), 'error'))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="print-notice" role="status" data-testid="print-notice">
+      <span>Venta {failure.folio} cobrada. {failure.message}</span>
+      {canReprint ? <Button isDisabled={busy} onPress={reprint}>Reimprimir</Button> : null}
+      <Button variant="ghost" onPress={() => setFailure(null)}>Cerrar aviso</Button>
+    </div>
+  );
+}
 
 function UpdateBadge({ state }: { state: UpdateState }) {
   const toast = useToast();

@@ -59,7 +59,7 @@ Cada tarea termina cuando `npm run check` y `npm run test:e2e` pasan, el CI est�
 
 | # | Tarea | Carril | Contrato |
 |---|---|---|---|
-| F1 | Impresora | Núcleo | Solo si ya tenemos el modelo. El cajón de la clienta es manual (de palanca): no se maneja. ESC/POS en crudo: spooler de Windows con PowerShell y CUPS en Fedora. Sin ventanas ocultas |
+| F1 | Impresora | Núcleo | Por el driver de Windows, con una ventana oculta (ADR-020; reemplaza la idea de ESC/POS en crudo). El cajón de la clienta es manual (de palanca): no se maneja |
 | F2 | Instalador y actualizaciones | Núcleo | Fuses, actualizaciones con «Actualización disponible», respaldos a una segunda carpeta |
 | F3 | Importación final | Ivan + Núcleo | Con el respaldo de la clienta: catálogo y existencias del día del cambio, y revisión de 20 productos al azar |
 | F4 | Piloto y capacitación | Ivan | Instalación en la tienda, ventas reales y guía corta para cajero y admin |

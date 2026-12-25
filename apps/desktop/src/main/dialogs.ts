@@ -58,3 +58,21 @@ export async function showOpenFolder(win: BrowserWindow | null, options: { title
     if (win) restoreFocus(win);
   }
 }
+
+/**
+ * Diálogo nativo «Guardar como» para un PDF. Devuelve la ruta, o null si se cancela. Regresa el foco siempre.
+ * En pruebas (con POS_DATA_DIR) POS_PDF_PATH salta el diálogo.
+ */
+export async function showSavePdf(win: BrowserWindow | null, options: { title: string; defaultPath: string }): Promise<string | null> {
+  const forced = process.env['POS_PDF_PATH'];
+  if (forced && process.env['POS_DATA_DIR']) return forced;
+  const filters = [{ name: 'PDF', extensions: ['pdf'] }];
+  try {
+    const picked = win
+      ? await dialog.showSaveDialog(win, { ...options, filters })
+      : await dialog.showSaveDialog({ ...options, filters });
+    return picked.canceled ? null : (picked.filePath ?? null);
+  } finally {
+    if (win) restoreFocus(win);
+  }
+}

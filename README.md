@@ -106,6 +106,13 @@ Solo pasa al instalar (A&I lo instala en persona). Las actualizaciones que desca
 - Servicio de firma en la nube de Microsoft (Artifact Signing): unos 10 USD al mes, pero exige verificar la identidad de la organización y no está disponible en todos los países.
 - Además hay que firmar en el CI (la llave o un servicio de firma como secreto) y, con firma, electron-updater validaría también la firma de cada actualización.
 
+## Instalar la impresora de tickets
+
+1. Instala la impresora en Windows con su driver y, en *Preferencias de impresión*, elige el papel de 58 u 80 mm sin márgenes.
+2. En Mostrador, con la admin: pestaña **Impresora** → elige la impresora y el ancho → **Guardar** → **Imprimir prueba**.
+
+Si sale papel de más o el texto cortado, es el driver: ver `docs/TRAMPAS.md`. Para desarrollar sin impresora, `POS_FAKE_PRINTER=1` junto con `POS_DATA_DIR` usa una falsa que solo registra los trabajos.
+
 ## Sacar una versión
 
 Se publica desde `main`, con un tag. Cambiar la versión y crear el tag son dos pasos a propósito: el CI se niega a publicar si el tag no es igual a la versión de `apps/desktop/package.json`.

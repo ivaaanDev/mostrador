@@ -3,13 +3,8 @@
 // Escáner: modo teclado (HID). No hay conexión que abrir ni perder; el estado "listo" significa que
 // se probó con una lectura y se calibró el umbral de tiempo entre teclas.
 //
-// Impresora y cajón (cuando se compren), reglas para no repetir lo de Koko's:
-//   - Nunca dejar un puerto abierto. Cada ticket: abrir → escribir → cerrar, o mandarlo al spooler
-//     de Windows (RAW) para que el sistema operativo sea el dueño del dispositivo.
-//   - Estados: sin-configurar → listo ⇄ desconectado/error, con reintento de espera creciente
-//     (1 s, 2 s, 4 s… hasta 30 s). Un fallo de impresión nunca bloquea ni deshace una venta:
-//     la venta se guarda y el ticket queda para reimprimir.
-//   - El cajón se abre con un comando a la impresora (ESC p). Sin impresora no hay cajón electrónico.
+// Impresora (F1, ADR-020): se imprime por el driver de Windows, un trabajo a la vez y sin puerto abierto. Aquí solo se
+// guarda su estado, que manda `PrintingService`. El cajón es de palanca: no se maneja.
 
 import { calibrateMaxGap, DEFAULT_MAX_GAP_MS } from '@pos/core';
 import type { DeviceStatus, DevicesStatus } from '@pos/contracts';
@@ -18,9 +13,8 @@ import type { Settings } from '../services/settings';
 export class DeviceManager {
   #scanner: DeviceStatus;
   #maxGapMs: number;
-  readonly #printer: DeviceStatus = {
-    kind: 'impresora', label: 'Impresora', state: 'sin-configurar', detail: 'La tienda no imprime tickets por ahora.',
-  };
+  #printer: DeviceStatus = { kind: 'impresora', label: 'Impresora', state: 'sin-configurar', detail: 'No hay impresora elegida.' };
+  #printsOnCharge = false;
 
   constructor(
     private readonly settings: Settings,
@@ -34,7 +28,13 @@ export class DeviceManager {
   }
 
   status(): DevicesStatus {
-    return { devices: [this.#scanner, this.#printer], scanner: { maxGapMs: this.#maxGapMs } };
+    return { devices: [this.#scanner, this.#printer], scanner: { maxGapMs: this.#maxGapMs }, printer: { printsOnCharge: this.#printsOnCharge } };
+  }
+
+  setPrinter(printer: DeviceStatus, printsOnCharge: boolean): void {
+    this.#printer = printer;
+    this.#printsOnCharge = printsOnCharge;
+    this.emit(this.status());
   }
 
   /** La ventana reporta una lectura de prueba: se calibra el umbral y se marca como listo. */

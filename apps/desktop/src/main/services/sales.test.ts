@@ -1,14 +1,14 @@
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { CurrentOperator, SaleResult, TicketState } from '@pos/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CurrentOperator, PrintFailure, SaleResult, TicketState } from '@pos/contracts';
 import { openDatabase } from '../db';
 import { appliedCommands, cashSessions, drafts, outbox, products, saleLines, sales, stockMovements, ticketEvents } from '../db/schema';
 import type { Printer, SaleReceipt } from '../devices/printer';
 import { NullPrinter } from '../devices/printer';
 import { CashService } from './cash';
 import { CASH_CLOSED, CASH_CLOSED_FROM_MOBILE } from './command-state';
-import { PRINTER_NOT_CONFIGURED, SalesService, type ChargeInput } from './sales';
+import { SalesService, type ChargeInput } from './sales';
 import { TicketService } from './ticket';
 import { MIGRATIONS, migrationsUpTo, openTestDb, removeDir, seedOperator, seedProduct, type TestDb } from './test-db';
 
@@ -124,8 +124,8 @@ describe('idempotencia', () => {
     expect(allLines()).toHaveLength(1);
     expect(movements()).toHaveLength(1);
     expect(stockOf(p.id)).toBe(8);
-    expect(second).toMatchObject({ saleId, folio: 1, totalCents: 3700, changeCents: 1300, printWarning: null });
-    expect(first.printWarning).toBe(PRINTER_NOT_CONFIGURED);
+    expect(second).toMatchObject({ saleId, folio: 1, totalCents: 3700, changeCents: 1300 });
+    expect(first).toMatchObject({ saleId, folio: 1 });
     expect(t.db.select().from(outbox).all()).toHaveLength(outboxAfterFirst);
     expect(emitted).toHaveLength(emittedAfterFirst);
   });
@@ -426,38 +426,69 @@ describe('permisos y caja', () => {
 });
 
 describe('impresión', () => {
-  it('print: false no avisa nada', async () => {
+  let receipts: SaleReceipt[];
+  let failures: PrintFailure[];
+  /** Con impresora. `print` decide qué pasa con cada ticket. */
+  const withPrinter = (print: (r: SaleReceipt) => Promise<void> = async () => undefined) => {
+    receipts = [];
+    failures = [];
+    printer = { configured: true, printSale: (r) => { receipts.push(r); return print(r); }, printCashCut: async () => undefined };
+    rebuild();
+    svc.onPrintFailed = (f) => failures.push(f);
     seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850 });
     scan('7501');
-    expect((await charge({ paidCents: 2000, print: false })).printWarning).toBeNull();
+  };
+
+  it('print: false no imprime; print: true imprime el ticket una vez, con los datos de la venta', async () => {
+    withPrinter();
+    await charge({ paidCents: 2000, print: false });
+    expect(receipts).toHaveLength(0);
+    scan('7501');
+    const ok = await charge({ paidCents: 2000, print: true });
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      saleId: ok.saleId, folio: 2, totalCents: 1850, changeCents: 150, operatorName: 'Doña Mary', reprint: false,
+      lines: [{ description: 'Sabritas', qty: 1, amountCents: 1850 }],
+    });
+    expect(failures).toHaveLength(0);
   });
 
-  it('print: true sin impresora cobra igual y avisa «Impresora no configurada»', async () => {
-    seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850 });
-    scan('7501');
-    const result = await charge({ paidCents: 2000, print: true });
-    expect(result.printWarning).toBe('Impresora no configurada');
+  it('con «Imprimir al cobrar» apagado, print: true no imprime', async () => {
+    withPrinter();
+    svc.printOnCharge = () => false;
+    await charge({ paidCents: 2000, print: true });
+    expect(receipts).toHaveLength(0);
     expect(allSales()).toHaveLength(1);
   });
 
-  it('con impresora, imprime el ticket una vez; si falla, la venta queda y vuelve un aviso', async () => {
-    const receipts: SaleReceipt[] = [];
-    let fail = false;
-    printer = { configured: true, printSale: async (r) => { if (fail) throw new Error('sin papel'); receipts.push(r); }, printCashCut: async () => undefined };
-    rebuild();
+  it('print: true sin impresora cobra igual y no avisa nada', async () => {
+    const failed = vi.fn();
+    svc.onPrintFailed = failed;
     seedProduct(t.db, { description: 'Sabritas', barcodes: ['7501'], priceCents: 1850 });
-
     scan('7501');
-    const ok = await charge({ paidCents: 2000, print: true });
-    expect(ok.printWarning).toBeNull();
+    await charge({ paidCents: 2000, print: true });
+    expect(allSales()).toHaveLength(1);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('si la impresora falla, la venta queda cobrada y sale el aviso', async () => {
+    withPrinter(async () => { throw new Error('sin papel'); });
+    const sale = await charge({ paidCents: 2000, print: true });
+    await vi.waitFor(() => expect(failures).toEqual([{ saleId: sale.saleId, folio: 1, message: 'No se pudo imprimir el ticket.' }]));
+    expect(allSales()).toMatchObject([{ id: sale.saleId, status: 'cobrada' }]);
+  });
+
+  it('el cobro responde aunque la impresora nunca conteste', async () => {
+    withPrinter(() => new Promise(() => undefined));
+    await expect(charge({ paidCents: 2000, print: true })).resolves.toMatchObject({ folio: 1, changeCents: 150 });
     expect(receipts).toHaveLength(1);
-    expect(receipts[0]).toMatchObject({ folio: 1, totalCents: 1850, changeCents: 150, operatorName: 'Doña Mary' });
+  });
 
-    fail = true;
-    scan('7501');
-    const bad = await charge({ paidCents: 2000, print: true });
-    expect(bad.printWarning).toMatch(/No se pudo imprimir/);
-    expect(allSales()).toHaveLength(2);
+  it('al imprimir, la venta ya está confirmada en la base', async () => {
+    let saved = 0;
+    withPrinter(async () => { saved = t.sqlite.inTransaction ? -1 : allSales().length; });
+    await charge({ paidCents: 2000, print: true });
+    expect(saved).toBe(1);
   });
 });
 
