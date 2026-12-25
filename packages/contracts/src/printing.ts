@@ -2,7 +2,7 @@
 // El mismo esquema valida lo que manda la ventana al guardar y lo que main lee de la base.
 
 import { z } from 'zod';
-import { PAPER_WIDTHS_MM, PRINT_LIMITS } from '@pos/core';
+import { MARGIN_MODES, PAPER_MODES, PAPER_WIDTHS_MM, PRINT_LIMITS } from '@pos/core';
 
 /** Un dato del encabezado: una sola línea (el ticket la parte si no cabe en el rollo). */
 const oneLine = (max: number, label: string) => z.string().trim()
@@ -13,6 +13,10 @@ export const PrintConfig = z.object({
   /** Nombre de la impresora en el sistema; null = «Sin impresora». */
   deviceName: z.string().min(1).max(256).nullable(),
   paperWidthMm: z.literal([...PAPER_WIDTHS_MM], 'El ancho del rollo es de 58 u 80 mm.'),
+  /** «auto» (por omisión): el driver decide el papel. Una config guardada antes de este campo se lee como «auto». */
+  paperMode: z.enum(PAPER_MODES).default('auto'),
+  /** Solo en «auto»: márgenes del driver (por omisión) o ninguno. */
+  margins: z.enum(MARGIN_MODES).default('driver'),
   /** Apagado: cobrar nunca imprime, ni con F1. */
   printOnCharge: z.boolean(),
   header: z.object({
@@ -37,6 +41,11 @@ export interface PrintPreview {
   readonly html: string;
   readonly widthMm: number;
   readonly heightMm: number;
+}
+
+/** Resultado de «Guardar prueba como PDF»: la ruta, o null si se canceló el diálogo. */
+export interface PdfSaved {
+  readonly path: string | null;
 }
 
 /** Un ticket de venta que no se pudo imprimir al cobrar. La venta quedó cobrada. */

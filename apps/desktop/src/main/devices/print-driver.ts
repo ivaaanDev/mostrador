@@ -16,4 +16,6 @@ export interface PrintDriver {
   list(): Promise<PrinterOption[]>;
   /** Termina cuando el sistema aceptó el trabajo. Si `signal` se aborta (se acabó el tiempo), suelta todo y falla. */
   print(job: PrintJob, signal: AbortSignal): Promise<void>;
+  /** El mismo HTML y las mismas opciones del modo elegido, a un PDF: para diagnosticar sin gastar papel. */
+  toPdf(ticket: RenderedTicket): Promise<Buffer>;
 }

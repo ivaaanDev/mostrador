@@ -74,6 +74,7 @@ export const CHANNELS = [
   'printing.printers',
   'printing.save',
   'printing.preview',
+  'printing.savePdf',
   'printing.test',
   'cloud.status',
   'cloud.connect',

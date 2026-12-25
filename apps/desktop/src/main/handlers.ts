@@ -4,7 +4,7 @@
 import { app, type BrowserWindow } from 'electron';
 import type { HandlerMap } from './ipc';
 import type { AppServices } from './services';
-import { showMessage, showOpenFile, showOpenFolder } from './dialogs';
+import { showMessage, showOpenFile, showOpenFolder, showSavePdf } from './dialogs';
 
 export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | null): HandlerMap {
   return {
@@ -150,6 +150,10 @@ export function buildHandlers(s: AppServices, getWindow: () => BrowserWindow | n
     'printing.save': { permission: 'admin.configuracion', run: (input) => s.printing.save(input) },
     'printing.preview': { permission: 'admin.configuracion', run: (input) => s.printing.preview(input) },
     'printing.test': { permission: 'admin.configuracion', run: () => s.printing.test() },
+    'printing.savePdf': {
+      permission: 'admin.configuracion',
+      run: (input) => s.printing.savePdf(input, () => showSavePdf(getWindow(), { title: 'Guardar prueba como PDF', defaultPath: 'ticket-de-prueba.pdf' })),
+    },
 
     // Las sesiones guardadas antes de la E3 no traen el código de tienda: se pide una vez al abrir la pestaña.
     'cloud.status': { permission: 'admin.configuracion', run: async () => { await s.mobile.ensureStoreCode(); return s.cloud.status(); } },

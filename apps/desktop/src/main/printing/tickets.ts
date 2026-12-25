@@ -99,10 +99,10 @@ export function cutTicketLines(receipt: CashCutReceipt, config: PrintConfig): st
 }
 
 export const renderSaleTicket = (receipt: SaleReceipt, config: PrintConfig, banner?: string): RenderedTicket =>
-  renderLines(saleTicketLines(receipt, config, banner), PAPERS[config.paperWidthMm]);
+  renderLines(saleTicketLines(receipt, config, banner), PAPERS[config.paperWidthMm], { paperMode: config.paperMode, margins: config.margins });
 
 export const renderCutTicket = (receipt: CashCutReceipt, config: PrintConfig): RenderedTicket =>
-  renderLines(cutTicketLines(receipt, config), PAPERS[config.paperWidthMm]);
+  renderLines(cutTicketLines(receipt, config), PAPERS[config.paperWidthMm], { paperMode: config.paperMode, margins: config.margins });
 
 /** Datos de ejemplo de la vista previa y de «Imprimir prueba»: pieza, granel y una descripción que no cabe. */
 export const sampleReceipt = (at: string): SaleReceipt => ({

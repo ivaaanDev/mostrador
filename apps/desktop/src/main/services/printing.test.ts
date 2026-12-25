@@ -1,6 +1,9 @@
 // Impresión con una base real: configuración, cola, y lo que sale impreso al cobrar, reimprimir y cortar.
 
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CurrentOperator, DeviceStatus, PrintConfig, PrintFailure } from '@pos/contracts';
@@ -79,9 +82,15 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 const text = (job: PrintJob) => job.ticket.html.replace(/<style>[\s\S]*<\/style>/, '').replace(/<[^>]+>/g, '').replace(/[ ]+/g, ' ');
 
 describe('configuración', () => {
+  it('una configuración guardada antes de «Tamaño de papel» se lee como automática y con márgenes del driver', () => {
+    const { paperMode: _p, margins: _m, ...old } = printing.config();
+    settings.set('print_config', JSON.stringify({ ...old, deviceName: 'Termica_80' }));
+    expect(printing.config()).toMatchObject({ deviceName: 'Termica_80', paperMode: 'auto', margins: 'driver' });
+  });
+
   it('sin nada guardado: sin impresora, 80 mm, imprimir al cobrar y el nombre de la tienda', () => {
     expect(printing.config()).toEqual({
-      deviceName: null, paperWidthMm: 80, printOnCharge: true, footer: '', header: { storeName: 'Abarrotes Mary', address: '', phone: '' },
+      deviceName: null, paperWidthMm: 80, paperMode: 'auto', margins: 'driver', printOnCharge: true, footer: '', header: { storeName: 'Abarrotes Mary', address: '', phone: '' },
     });
     expect(status).toMatchObject({ device: { state: 'sin-configurar' }, printsOnCharge: false });
   });
@@ -172,6 +181,7 @@ describe('al cobrar', () => {
     let hang = true;
     build({
       list: () => driver.list(),
+      toPdf: (ticket) => driver.toPdf(ticket),
       print: (job, signal) => {
         if (!hang) { printed.push(job); return Promise.resolve(); }
         signal.addEventListener('abort', () => { aborted = true; });
@@ -198,6 +208,7 @@ describe('cola', () => {
     let active = 0;
     build({
       list: () => driver.list(),
+      toPdf: (ticket) => driver.toPdf(ticket),
       print: async (job) => {
         expect(++active).toBe(1);
         await new Promise((r) => setTimeout(r, 5));
@@ -297,5 +308,33 @@ describe('prueba y vista previa', () => {
     expect(preview.widthMm).toBe(80);
     expect(preview.html).toContain('Vuelva pronto');
     expect(driver.jobs).toHaveLength(1);
+  });
+});
+
+describe('guardar prueba como PDF', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'pos-pdf-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it('escribe el PDF con el modo que se está editando, sin impresora, sin imprimir y sin tocar outbox', async () => {
+    const before = t.db.select().from(outbox).all().length;
+    const path = join(dir, 'prueba.pdf');
+    for (const paperMode of ['auto', 'exact'] as const) {
+      expect(await printing.savePdf({ ...printing.config(), paperMode }, () => Promise.resolve(path))).toEqual({ path });
+    }
+    expect(readFileSync(path, 'utf8').startsWith('%PDF')).toBe(true);
+    expect(driver.pdfs.map((x) => x.mode)).toEqual(['auto', 'exact']);
+    expect(driver.pdfs[0]!.html).not.toContain('@page');
+    expect(driver.pdfs[1]!.html).toContain('@page { size: 80mm');
+    expect(driver.jobs).toHaveLength(0);
+    expect(t.db.select().from(outbox).all().length).toBe(before);
+  });
+
+  it('si se cancela el diálogo no escribe ni genera nada; una configuración inválida o un fallo avisan', async () => {
+    expect(await printing.savePdf(printing.config(), () => Promise.resolve(null))).toEqual({ path: null });
+    expect(driver.pdfs).toHaveLength(0);
+    await expect(printing.savePdf({ ...printing.config(), footer: 'x'.repeat(201) }, () => Promise.resolve(join(dir, 'a.pdf')))).rejects.toMatchObject({ code: 'VALIDACION' });
+    driver.fail = true;
+    await expect(printing.savePdf(printing.config(), () => Promise.resolve(join(dir, 'b.pdf')))).rejects.toMatchObject({ code: 'VALIDACION' });
   });
 });

@@ -7,8 +7,9 @@ import type { CashCutReceipt, SaleReceipt } from '../devices/printer';
 import { BOTTOM_MM, clip, FONT_MM, LINE_MM, PAPERS, ticketHeightMm, TOP_MM, wrap } from './layout';
 import { cutTicketLines, renderCutTicket, renderSaleTicket, saleTicketLines, sampleReceipt } from './tickets';
 
+const css = (html: string) => /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
 const config = (patch: Partial<PrintConfig> = {}): PrintConfig => ({
-  deviceName: 'x', paperWidthMm: 80, printOnCharge: true, footer: '',
+  deviceName: 'x', paperWidthMm: 80, paperMode: 'auto', margins: 'driver', printOnCharge: true, footer: '',
   header: { storeName: 'Abarrotes Mary', address: '', phone: '' }, ...patch,
 });
 const sale = (patch: Partial<SaleReceipt> = {}): SaleReceipt => ({
@@ -177,10 +178,42 @@ describe('escapado', () => {
   });
 });
 
+describe('posición del ticket en la página', () => {
+  it('va pegado arriba a la izquierda: sin centrado horizontal ni vertical del bloque', () => {
+    for (const paperWidthMm of WIDTHS) for (const paperMode of ['auto', 'exact'] as const) {
+      const style = css(renderSaleTicket(sale(), config({ paperWidthMm, paperMode })).html);
+      expect(style).not.toMatch(/margin\s*:\s*[^;}]*\bauto\b/);
+      expect(style).not.toMatch(/margin-(left|right|inline)[^;}]*auto/);
+      expect(style).not.toMatch(/align-items|justify-content|place-items|place-content|align-content|display\s*:\s*(flex|grid)|transform|position\s*:|top\s*:\s*50|text-align/);
+      expect(style).toMatch(/html, body \{ margin: 0; padding: 0;/);
+      expect(style).toContain(`main { width: ${PAPERS[paperWidthMm].printableMm}mm; margin: 0;`);
+      expect(style).not.toMatch(/body \{[^}]*(width|height)/); // el cuerpo no fija tamaño: sigue al de la página que use el driver
+    }
+  });
+
+  it('el contenedor mide 72 mm en el rollo de 80 y 48 mm en el de 58', () => {
+    expect(css(renderSaleTicket(sale(), config({ paperWidthMm: 80 })).html)).toContain('width: 72mm');
+    expect(css(renderSaleTicket(sale(), config({ paperWidthMm: 58 })).html)).toContain('width: 48mm');
+  });
+
+  it('en automático no hay ninguna regla @page; en exacto sí, con el tamaño del ticket', () => {
+    for (const paperWidthMm of WIDTHS) {
+      const auto = renderSaleTicket(sale(), config({ paperWidthMm, paperMode: 'auto' }));
+      expect(auto.html).not.toContain('@page');
+      expect(auto.mode).toBe('auto');
+      const exact = renderSaleTicket(sale(), config({ paperWidthMm, paperMode: 'exact' }));
+      expect(exact.html).toContain(`@page { size: ${paperWidthMm}mm ${exact.heightMm}mm; margin: 0; }`);
+    }
+  });
+
+  it('el corte se arma con las mismas reglas', () => {
+    expect(renderCutTicket(cut(), config()).html).not.toContain('@page');
+  });
+});
+
 describe('alto del papel', () => {
   it('es líneas × alto de línea + márgenes, en los dos anchos y con encabezado y pie largos', () => {
     for (const paperWidthMm of WIDTHS) {
-      const paper = PAPERS[paperWidthMm];
       const long = config({ paperWidthMm, header: { storeName: 'Abarrotes y salchichonería Doña Mary de la esquina', address: 'Avenida Benito Juárez 1234, colonia Centro, Ecatepec de Morelos', phone: '' }, footer: 'Gracias por su compra. '.repeat(8) });
       const receipt = sale({ lines: Array.from({ length: 40 }, () => sale().lines[0]!) });
       const lines = saleTicketLines(receipt, long);
@@ -188,7 +221,6 @@ describe('alto del papel', () => {
       expect(widthMm).toBe(paperWidthMm);
       expect(heightMm).toBe(TOP_MM + lines.length * LINE_MM + BOTTOM_MM);
       expect(html.match(/<div>/g)).toHaveLength(lines.length); // una línea de texto = una línea de papel
-      expect(html).toContain(`@page { size: ${paper.widthMm}mm ${heightMm}mm; margin: 0; }`);
     }
   });
 

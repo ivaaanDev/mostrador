@@ -2,11 +2,14 @@
 // La vista previa es el MISMO HTML que main manda a la impresora, en un marco aislado (sandbox, sin scripts).
 
 import { useCallback, useEffect, useState } from 'react';
-import { PAPER_WIDTHS_MM, PRINT_LIMITS } from '@pos/core';
+import { MARGIN_MODES, PAPER_MODES, PAPER_WIDTHS_MM, PRINT_LIMITS, type MarginMode, type PaperMode } from '@pos/core';
 import type { PrintConfig, PrinterOption, PrintPreview } from '@pos/contracts';
 import { Button, TextField } from '@pos/ui';
 import { call, errorMessage } from '../lib/ipc';
 import { useToast } from '../lib/toast';
+
+const PAPER_MODE_LABEL: Record<PaperMode, string> = { auto: 'Automático (lo decide el driver)', exact: 'Exacto (58 u 80 mm)' };
+const MARGIN_LABEL: Record<MarginMode, string> = { driver: 'Del driver', none: 'Ninguno' };
 
 /** Píxeles por milímetro en pantalla (96 por pulgada). */
 const PX_PER_MM = 96 / 25.4;
@@ -62,6 +65,14 @@ export function Impresora() {
       .finally(() => setBusy(false));
   };
 
+  const savePdf = () => {
+    setBusy(true);
+    call('printing.savePdf', draft)
+      .then((r) => { if (r.path) toast.show('PDF guardado.'); })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+
   return (
     <div className="page">
       <header className="page-head">
@@ -96,6 +107,23 @@ export function Impresora() {
                 {PAPER_WIDTHS_MM.map((mm) => <option key={mm} value={mm}>{mm} mm</option>)}
               </select>
             </label>
+            <label className="pos-field">
+              <span className="pos-label">Tamaño de papel</span>
+              <select className="pos-input" value={draft.paperMode} onChange={(e) => { const mode = PAPER_MODES.find((m) => m === e.target.value); if (mode) change({ paperMode: mode }); }}>
+                {PAPER_MODES.map((mode) => <option key={mode} value={mode}>{PAPER_MODE_LABEL[mode]}</option>)}
+              </select>
+            </label>
+            <p className="muted">Automático usa el papel de las Preferencias de impresión de Windows. Exacto manda 58 u 80 mm de ancho.</p>
+            <details>
+              <summary>Ajuste avanzado</summary>
+              <label className="pos-field">
+                <span className="pos-label">Márgenes (solo en Automático)</span>
+                <select className="pos-input" value={draft.margins} onChange={(e) => { const m = MARGIN_MODES.find((x) => x === e.target.value); if (m) change({ margins: m }); }}>
+                  {MARGIN_MODES.map((m) => <option key={m} value={m}>{MARGIN_LABEL[m]}</option>)}
+                </select>
+              </label>
+              <p className="muted">«Del driver» usa los márgenes que reporta la impresora. Si una térmica recorta el borde, prueba «Ninguno».</p>
+            </details>
             <label className="check">
               <input type="checkbox" checked={draft.printOnCharge} onChange={(e) => change({ printOnCharge: e.target.checked })} />
               Imprimir al cobrar
@@ -118,6 +146,7 @@ export function Impresora() {
           <div className="actions">
             <Button variant="primary" isDisabled={busy || !dirty} onPress={save}>Guardar</Button>
             <Button isDisabled={busy || dirty || saved.deviceName === null} onPress={test}>Imprimir prueba</Button>
+            <Button isDisabled={busy} onPress={savePdf}>Guardar prueba como PDF</Button>
           </div>
           {dirty ? <p className="muted">Guarda los cambios para imprimir una prueba.</p> : null}
         </div>

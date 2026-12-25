@@ -5,6 +5,7 @@
 //   - Los trabajos salen de uno en uno. Una falla no detiene al siguiente, y a los 15 s se da por perdido.
 //   - «Salió bien» significa que el sistema ACEPTÓ el trabajo, no que haya papel en la mano (ver TRAMPAS.md).
 
+import { writeFile } from 'node:fs/promises';
 import { PrintConfig, type DeviceStatus, type PrinterOption, type PrintPreview, type PrintResult } from '@pos/contracts';
 import type { PrintDriver, PrintJob } from '../devices/print-driver';
 import { PrinterError, printFailureText, type CashCutReceipt, type Printer, type SaleReceipt } from '../devices/printer';
@@ -48,7 +49,7 @@ export class PrintingService implements Printer {
       this.deps.log.warn('[impresora] la configuración guardada no es válida; se usa la de por omisión');
     }
     return {
-      deviceName: null, paperWidthMm: 80, printOnCharge: true, footer: '',
+      deviceName: null, paperWidthMm: 80, paperMode: 'auto', margins: 'driver', printOnCharge: true, footer: '',
       header: { storeName: this.deps.settings.get('store_name') || 'Mi tienda', address: '', phone: '' },
     };
   }
@@ -107,6 +108,21 @@ export class PrintingService implements Printer {
   /** El mismo generador que imprime, con la configuración que se está editando. */
   preview(config: PrintConfig): PrintPreview {
     return renderSaleTicket(this.#sample(), config);
+  }
+
+  /** El PDF de prueba con la configuración que se está editando. `pick` pide la ruta (null = se canceló). No imprime. */
+  async savePdf(config: PrintConfig, pick: () => Promise<string | null>): Promise<{ path: string | null }> {
+    const parsed = PrintConfig.safeParse(config);
+    if (!parsed.success) throw new PosError('VALIDACION', parsed.error.issues[0]?.message ?? 'Datos inválidos.');
+    const path = await pick();
+    if (path === null) return { path: null };
+    try {
+      await writeFile(path, await this.deps.driver.toPdf(renderSaleTicket(this.#sample(), parsed.data, 'TICKET DE PRUEBA')));
+    } catch (err) {
+      this.deps.log.warn('[impresora] no se pudo guardar el PDF de prueba', err);
+      throw new PosError('VALIDACION', 'No se pudo guardar el PDF. Revisa la carpeta y vuelve a intentar.');
+    }
+    return { path };
   }
 
   #sample(): SaleReceipt {

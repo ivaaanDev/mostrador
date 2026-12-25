@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { BitacoraReport, CashCut, CashCutView, CashMovementView, PriceMode, RefundKind, Role, TicketUnit } from '@pos/core';
 import type { Channel, EventName } from './channels';
-import { PrintConfig, type PrinterOption, type PrintFailure, type PrintPreview } from './printing';
+import { PrintConfig, type PdfSaved, type PrinterOption, type PrintFailure, type PrintPreview } from './printing';
 
 const channel = <Output>() => <Input extends z.ZodType>(input: Input) => ({ input, output: null as unknown as Output });
 
@@ -713,6 +713,8 @@ export const contract = {
   'printing.preview': channel<PrintPreview>()(PrintConfig),
   /** Imprime el ticket de ejemplo con la configuración GUARDADA. */
   'printing.test': channel<PrintResult>()(Empty),
+  /** Guarda el ticket de ejemplo, con la configuración que se está editando, como PDF (sin gastar papel). */
+  'printing.savePdf': channel<PdfSaved>()(PrintConfig),
 
   'cloud.status': channel<CloudStatus>()(Empty),
   'cloud.connect': channel<CloudStatus>()(z.object({

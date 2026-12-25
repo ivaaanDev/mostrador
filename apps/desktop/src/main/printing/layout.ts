@@ -1,12 +1,15 @@
 // Armado del ticket en columnas de ancho fijo. Funciones puras, sin Electron.
 //
+// El ticket va SIEMPRE pegado arriba a la izquierda y nunca más ancho que el rollo: los drivers térmicos (y el de PDF)
+// ignoran el tamaño de página personalizado, así que no se puede centrar nada en una página que no sabemos cuánto mide.
+//
 // Cada línea del ticket es UNA línea de papel: el texto largo se parte o se recorta aquí, nunca en el CSS. Por eso el
 // alto del papel se calcula contando líneas, sin medir nada en la ventana oculta (que corre sin JavaScript).
 //
 // La letra es Courier New en negrita (siempre está en Windows): cada carácter mide 0.6 de la letra, así que con 2.5 mm
 // son 1.5 mm por columna. 32 columnas = 48 mm imprimibles (rollo de 58) y 48 columnas = 72 mm (rollo de 80).
 
-import { DEFAULT_TZ, type PaperWidthMm } from '@pos/core';
+import { DEFAULT_TZ, type MarginMode, type PaperMode, type PaperWidthMm } from '@pos/core';
 
 export interface Paper {
   readonly widthMm: PaperWidthMm;
@@ -30,6 +33,15 @@ export interface RenderedTicket {
   readonly html: string;
   readonly widthMm: PaperWidthMm;
   readonly heightMm: number;
+  /** «auto»: no se manda tamaño de papel (lo decide el driver). «exact»: se manda `widthMm` × `heightMm`. */
+  readonly mode: PaperMode;
+  /** Solo cuenta en «auto». */
+  readonly margins: MarginMode;
+}
+
+export interface PaperSetup {
+  readonly paperMode: PaperMode;
+  readonly margins: MarginMode;
 }
 
 /** Texto de una sola línea: sin saltos, tabuladores ni caracteres de control. */
@@ -90,8 +102,9 @@ export const ticketHeightMm = (lineCount: number, paper: Paper): number =>
   Math.max(paper.widthMm, TOP_MM + lineCount * LINE_MM + BOTTOM_MM);
 
 /** El documento completo. TODO el texto se escapa aquí, en un solo lugar. Sin scripts, imágenes ni nada externo. */
-export function renderLines(lines: readonly string[], paper: Paper): RenderedTicket {
+export function renderLines(lines: readonly string[], paper: Paper, setup: PaperSetup): RenderedTicket {
   const heightMm = ticketHeightMm(lines.length, paper);
+  const exact = setup.paperMode === 'exact';
   const body = lines.map((line) => `<div>${escapeHtml(line)}</div>`).join('\n');
   const html = `<!doctype html>
 <html lang="es">
@@ -100,10 +113,8 @@ export function renderLines(lines: readonly string[], paper: Paper): RenderedTic
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Ticket</title>
 <style>
-@page { size: ${paper.widthMm}mm ${heightMm}mm; margin: 0; }
-html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-body { width: ${paper.widthMm}mm; height: ${heightMm - 1}mm; overflow: hidden; }
-main { width: ${paper.printableMm}mm; margin: 0 auto; padding-top: ${TOP_MM}mm; font: 700 ${FONT_MM}mm/${LINE_MM}mm 'Courier New', 'Liberation Mono', monospace; }
+${exact ? `@page { size: ${paper.widthMm}mm ${heightMm}mm; margin: 0; }\n` : ''}html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+main { width: ${paper.printableMm}mm; margin: 0; padding: ${TOP_MM}mm 0 0 0; font: 700 ${FONT_MM}mm/${LINE_MM}mm 'Courier New', 'Liberation Mono', monospace; }
 div { height: ${LINE_MM}mm; overflow: hidden; white-space: pre; }
 </style>
 </head>
@@ -112,7 +123,7 @@ ${body}
 </main></body>
 </html>
 `;
-  return { html, widthMm: paper.widthMm, heightMm };
+  return { html, widthMm: paper.widthMm, heightMm, mode: setup.paperMode, margins: setup.margins };
 }
 
 const stamp = new Intl.DateTimeFormat('es-MX', {

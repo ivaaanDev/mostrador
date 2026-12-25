@@ -2,7 +2,7 @@
 // Va en su propio archivo, con su app y su base. Las pruebas son en serie: cada una sigue donde quedó la anterior.
 
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -70,7 +70,7 @@ test.beforeAll(async () => {
   backupDir = mkdtempSync(join(tmpdir(), 'pos-e2e-impresora-respaldos-'));
   app = await electron.launch({
     args: [APP_DIR],
-    env: { ...process.env, POS_DATA_DIR: dataDir, POS_BACKUP_DIR: backupDir, POS_FAKE_PRINTER: '1', POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '' },
+    env: { ...process.env, POS_DATA_DIR: dataDir, POS_BACKUP_DIR: backupDir, POS_FAKE_PRINTER: '1', POS_PDF_PATH: join(dataDir, 'prueba.pdf'), POS_NO_MAXIMIZE: '1', ELECTRON_RENDERER_URL: '' },
   });
   page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -127,7 +127,7 @@ test('la lista de impresoras se muestra, la vista previa sigue lo que se escribe
   await expect(paper.locator('b')).toHaveCount(0);
   expect(await jobs()).toHaveLength(0); // ver no imprime
 
-  await page.getByRole('button', { name: 'Guardar' }).click();
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(toast()).toContainText('Configuración guardada.');
   await page.getByRole('button', { name: 'Imprimir prueba' }).click();
   await expect(toast()).toContainText('Prueba enviada a la impresora.');
@@ -194,12 +194,28 @@ test('si la impresora falla, la venta queda cobrada, sale el aviso sin robar el 
 test('con «Imprimir al cobrar» apagado, F1 cobra sin imprimir', async () => {
   await openTab('Impresora');
   await page.getByLabel('Imprimir al cobrar').uncheck();
-  await page.getByRole('button', { name: 'Guardar' }).click();
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(toast()).toContainText('Configuración guardada.');
   await openSale();
   const before = (await jobs()).length;
   await sell('F1');
   await expect(notice()).toHaveCount(0);
+  expect(await jobs()).toHaveLength(before);
+});
+
+test('el papel es automático por omisión, con márgenes del driver, y «Guardar prueba como PDF» escribe el archivo', async () => {
+  await openTab('Impresora');
+  await expect(page.getByLabel('Tamaño de papel')).toHaveValue('auto');
+  await expect(page.getByLabel('Márgenes (solo en Automático)')).toHaveValue('driver');
+  const pdf = join(dataDir, 'prueba.pdf');
+  expect(existsSync(pdf)).toBe(false);
+  await page.getByRole('button', { name: 'Guardar prueba como PDF' }).click();
+  await expect(toast()).toContainText('PDF guardado.');
+  expect(readFileSync(pdf, 'utf8').startsWith('%PDF')).toBe(true);
+  const before = (await jobs()).length;
+  expect(before).toBeGreaterThan(0); // el PDF no es un trabajo de impresión: no agrega ninguno
+  await page.getByRole('button', { name: 'Guardar prueba como PDF' }).click();
+  await expect(toast()).toContainText('PDF guardado.');
   expect(await jobs()).toHaveLength(before);
 });
 
@@ -215,7 +231,7 @@ test('la cajera no ve la pestaña ni llama a sus canales; reimprime el corte de 
   await expect(page.getByRole('heading', { name: 'Venta actual' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Secciones' }).getByRole('button', { name: 'Impresora' })).toHaveCount(0);
   const config = { deviceName: null, paperWidthMm: 80, printOnCharge: true, header: { storeName: 'x', address: '', phone: '' }, footer: '' };
-  for (const [channel, input] of [['printing.settings'], ['printing.printers'], ['printing.save', config], ['printing.preview', config], ['printing.test']] as const) {
+  for (const [channel, input] of [['printing.settings'], ['printing.printers'], ['printing.save', config], ['printing.preview', config], ['printing.savePdf', config], ['printing.test']] as const) {
     expect(await invoke(channel, input), channel).toMatchObject({ ok: false, error: { code: 'SIN_PERMISO' } });
   }
 

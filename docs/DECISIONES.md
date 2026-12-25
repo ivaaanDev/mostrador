@@ -394,6 +394,13 @@ Ver `investigacion-ui-pos.md`. Resumen:
 - **Reimpresión:** datos originales (fecha, folio, cajero; en el corte, quién abrió y cerró), más «COPIA» y «Reimpreso: fecha y hora». El corte se redacta según quien lo **imprime**, no quien lo cerró.
 - **Impresora falsa** para las pruebas (`POS_FAKE_PRINTER` con `POS_DATA_DIR`): en la app empaquetada ni se lee la variable ni se puede construir.
 
+**Corrección tras la prueba con una térmica de 80 mm real** (la prueba salía en blanco). Los drivers térmicos y el de «Microsoft Print to PDF» **ignoran el `pageSize` personalizado**: usan el papel de sus Preferencias de impresión. Con el ticket centrado en una página de 80 mm, el contenido caía fuera del rollo. Por eso:
+- **El ticket va siempre arriba a la izquierda** y nunca más ancho que el rollo (contenedor fijo de 72 mm en 80 y 48 mm en 58, sin centrado horizontal ni vertical del bloque). Si el driver usa una página mayor, el contenido sigue cayendo dentro del rollo.
+- **Tamaño de papel** en la configuración: «Automático» (por omisión; no se manda `pageSize`, el HTML no lleva `@page` y el tamaño lo decide el driver) o «Exacto» (58/80 mm: `@page size`, `pageSize` y márgenes en `none`, como antes).
+- **Márgenes (ajuste avanzado, solo en Automático):** «del driver» (por omisión, `marginType: 'printableArea'`, para no heredar el ~1 cm de Chromium, que con 72 mm de contenido rebasaría el rollo) o «ninguno» (`none`), por si una térmica recorta el borde. En Automático nunca se manda `pageSize`.
+- **«Guardar prueba como PDF»** (`printing.savePdf`): el mismo HTML y las mismas opciones del modo elegido, sin gastar papel. Un PDF no tiene área imprimible del driver, así que «del driver» deja los márgenes de Chromium.
+- Las opciones salen de funciones puras (`printing/print-options.ts`) con prueba.
+
 **Consecuencias.**
 - «Enviado» significa que Windows aceptó el trabajo, no que haya papel (ver `TRAMPAS.md`).
 - El nombre del cajero sale de su usuario: si lo renombran, una reimpresión trae el nombre nuevo.
